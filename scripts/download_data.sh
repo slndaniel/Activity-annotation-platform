@@ -14,7 +14,7 @@ download() {
     fi
     echo "Downloading $name..."
     wget -q --show-progress -O "$RAW_DIR/$name.zip" "$url"
-    unzip -q "$RAW_DIR/$name.zip" -d "$RAW_DIR/$name"
+    unzip -q "$RAW_DIR/$name.zip" -d "$RAW_DIR"
     rm "$RAW_DIR/$name.zip"
 }
 

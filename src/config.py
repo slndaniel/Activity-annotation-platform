@@ -1,0 +1,20 @@
+"""Settings that differ per environment. Override with HAR_<>"""
+
+from functools import cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="HAR_")
+
+    env: Literal["dev", "test", "acc", "prod"] = "dev"
+    raw_data_dir: Path = Path("data/raw")
+    split_file: Path = Path("configs/split.yaml")
+
+
+@cache
+def get_settings() -> Settings:
+    return Settings()

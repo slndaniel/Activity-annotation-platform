@@ -1,0 +1,9 @@
+# Subject-level split so that every set contains all 7 activity classes.
+harth:
+  seed: [S012, S013, S017, S019, S020, S021, S024, S026]  # initial training set
+  pool: [S006, S008, S009, S010, S014, S016, S023, S027, S028]  # labels hidden, revealed through annotation
+  test: [S015, S018, S022, S025, S029]  # never annotated or trained on
+har70plus:
+  # TODO: choose pool/test subjects, with walking-aid users in both sets.
+  pool: []
+  test: []

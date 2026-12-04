@@ -3,7 +3,7 @@ from datetime import datetime
 import polars as pl
 import pytest
 
-from src.constants import RAW_COLUMNS
+from src.constants import REQUIRED_COLUMNS
 from src.loading import load_recording
 
 HEADER = "timestamp,back_x,back_y,back_z,thigh_x,thigh_y,thigh_z,label"
@@ -19,7 +19,7 @@ def _write_csv(tmp_path, *lines: str):
 def test_load_recording_returns_the_raw_columns_in_fixed_types(tmp_path):
     recording = load_recording(_write_csv(tmp_path, HEADER, ROW))
 
-    assert recording.columns == list(RAW_COLUMNS)
+    assert recording.columns == [*REQUIRED_COLUMNS, "label"]
     assert recording.schema["timestamp"] == pl.Datetime("us")
     assert recording.schema["back_x"] == pl.Float64
     assert recording.schema["label"] == pl.Int64
@@ -45,7 +45,7 @@ def test_load_recording_returns_the_raw_columns_in_fixed_types(tmp_path):
 def test_load_recording_drops_extra_columns(tmp_path, header, row):
     recording = load_recording(_write_csv(tmp_path, header, row))
 
-    assert recording.columns == list(RAW_COLUMNS)
+    assert recording.columns == [*REQUIRED_COLUMNS, "label"]
 
 
 def test_load_recording_parses_nanosecond_timestamps(tmp_path):
@@ -57,8 +57,16 @@ def test_load_recording_parses_nanosecond_timestamps(tmp_path):
     assert recording["timestamp"].to_list() == [datetime(2016, 12, 5, 13, 17, 56, 548_657)]
 
 
-def test_load_recording_raises_on_missing_column(tmp_path):
-    path = _write_csv(tmp_path, "timestamp,back_x,back_y,back_z,thigh_x,thigh_y,thigh_z", ROW.removesuffix(",6"))
+def test_load_recording_accepts_a_recording_without_labels(tmp_path):
+    path = _write_csv(tmp_path, HEADER.removesuffix(",label"), ROW.removesuffix(",6"))
 
-    with pytest.raises(ValueError, match="label"):
+    recording = load_recording(path)
+
+    assert recording.columns == list(REQUIRED_COLUMNS)
+
+
+def test_load_recording_raises_on_missing_column(tmp_path):
+    path = _write_csv(tmp_path, HEADER.replace("thigh_z,", ""), ROW.replace(",0.3,", ","))
+
+    with pytest.raises(ValueError, match="thigh_z"):
         load_recording(path)

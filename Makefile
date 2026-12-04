@@ -1,4 +1,4 @@
-.PHONY: install test format format-check
+.PHONY: install test format format-check preprocess
 
 install:
 	pip install -r requirements.txt
@@ -14,3 +14,6 @@ format:
 format-check:
 	ruff format --check .
 	ruff check .
+
+preprocess:
+	python -m src.preprocessing

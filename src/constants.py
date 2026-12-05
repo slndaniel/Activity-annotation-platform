@@ -35,3 +35,18 @@ LABEL_TO_ACTIVITY = {
     130: "cycling",  # sitting, inactive
     140: "cycling",  # standing, inactive
 }
+
+# Zero-phase Butterworth low-pass filters (as in the HARTH paper): 20 Hz removes sensor noise, 1 Hz separates the slow
+# gravity component from the fast movement component.
+FILTER_ORDER = 4
+NOISE_CUTOFF_HZ = 20
+GRAVITY_CUTOFF_HZ = 1
+# Near a block edge the filter output is unreliable, the error is below 0.01 g from 1.7 s away from the edge.
+# Windows therefore start and end at least this far from a block edge.
+FILTER_MARGIN_S = 2
+
+GRAVITY_COLUMNS = tuple(f"{column}_gravity" for column in SENSOR_COLUMNS)
+CHANNELS = (*SENSOR_COLUMNS, *GRAVITY_COLUMNS)
+START_COLUMN = "start"
+END_COLUMN = "end"
+PURITY_COLUMN = "purity"

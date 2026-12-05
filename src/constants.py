@@ -45,8 +45,16 @@ GRAVITY_CUTOFF_HZ = 1
 # Windows therefore start and end at least this far from a block edge.
 FILTER_MARGIN_S = 2
 
-GRAVITY_COLUMNS = tuple(f"{column}_gravity" for column in SENSOR_COLUMNS)
-CHANNELS = (*SENSOR_COLUMNS, *GRAVITY_COLUMNS)
+# The magnitude of vector of each sensor
+MAGNITUDE_COLUMNS = ("back_magnitude", "thigh_magnitude")
+SIGNAL_COLUMNS = (*SENSOR_COLUMNS, *MAGNITUDE_COLUMNS)
+GRAVITY_COLUMNS = tuple(f"{column}_gravity" for column in SIGNAL_COLUMNS)
+CHANNELS = (*SIGNAL_COLUMNS, *GRAVITY_COLUMNS)
+
 START_COLUMN = "start"
 END_COLUMN = "end"
 PURITY_COLUMN = "purity"
+
+# The window lengths compared in the window experiment, model selection
+WINDOW_LENGTHS_S = (1, 2, 5)
+WINDOW_OVERLAP = 0.5

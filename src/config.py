@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     env: Literal["dev", "test", "acc", "prod"] = "dev"
     raw_data_dir: Path = Path("data/raw")
     interim_data_dir: Path = Path("data/interim")
+    features_data_dir: Path = Path("data/features")
     split_file: Path = Path("configs/split.yaml")
     num_workers: int = 4
 

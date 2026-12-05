@@ -51,12 +51,15 @@ class Windows:
 
 def filter_signals(signals: np.ndarray) -> np.ndarray:
     """
-    Removes the noise from the six signals (samples, 6) and adds their gravity components, which gives the
-    signals of CHANNELS (samples, 12). The movement component is the difference between the two.
+    Removes the noise from the six signals (samples, 6), adds the magnitude of each sensor and then the
+    gravity components of all eight, which gives the signals of CHANNELS (samples, 16). The movement component is the
+    difference between a signal and its gravity component.
 
-    Both filters run forward and backward, so the output doesnt lag.
+    Both filters run forward and backward (zero-phase), so the output doesnt lag.
     """
     filtered = sosfiltfilt(NOISE_FILTER, signals, axis=0)
+    magnitudes = [np.linalg.norm(filtered[:, :3], axis=1), np.linalg.norm(filtered[:, 3:], axis=1)]
+    filtered = np.column_stack([filtered, *magnitudes])
     gravity = sosfiltfilt(GRAVITY_FILTER, filtered, axis=0)
     return np.concatenate([filtered, gravity], axis=1)
 

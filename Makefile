@@ -1,4 +1,4 @@
-.PHONY: install test format format-check preprocess
+.PHONY: install test format format-check preprocess features
 
 install:
 	pip install -r requirements.txt
@@ -17,3 +17,6 @@ format-check:
 
 preprocess:
 	python -m src.preprocessing
+
+features:
+	python -m src.features

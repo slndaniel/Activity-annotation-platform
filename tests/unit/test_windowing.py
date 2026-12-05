@@ -37,18 +37,28 @@ def test_filter_signals_removes_noise_above_20_hz():
 
     filtered = filter_signals(signals)
 
-    assert filtered.shape == (500, 12)
+    assert filtered.shape == (500, 16)
     assert filtered[100:-100, :6] == pytest.approx(np.stack([movement] * 6, axis=1)[100:-100], abs=0.01)
 
 
 def test_filter_signals_separates_gravity_from_movement():
-    # Gravity is the constant -1 g; the movement is a 3 Hz oscillation around it.
+    # Gravity is the constant -1 g, the movement is a 3 Hz oscillation around it.
     time_s = np.arange(500) / 50
     signals = np.stack([-1 + 0.5 * np.sin(2 * np.pi * 3 * time_s)] * 6, axis=1)
 
-    gravity = filter_signals(signals)[:, 6:]
+    filtered = filter_signals(signals)
 
-    assert gravity[100:-100] == pytest.approx(-1.0, abs=0.01)
+    assert filtered[100:-100, 8:14] == pytest.approx(-1.0, abs=0.01)
+
+
+def test_filter_signals_adds_the_magnitude_of_each_sensor():
+    # A back sensor that measures (0.6, 0.8, 0) g and a thigh sensor that measures (0, 0, -2) g.
+    signals = np.tile([0.6, 0.8, 0.0, 0.0, 0.0, -2.0], (500, 1))
+
+    filtered = filter_signals(signals)
+
+    assert filtered[:, 6] == pytest.approx(1.0)
+    assert filtered[:, 7] == pytest.approx(2.0)
 
 
 def test_make_windows_leaves_out_the_block_margins():

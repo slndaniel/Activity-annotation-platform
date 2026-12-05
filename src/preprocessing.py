@@ -24,6 +24,7 @@ from src.constants import (
     TIMESTAMP_COLUMN,
 )
 from src.loading import load_recording
+from src.storage import write_parquet_atomically
 
 logger = logging.getLogger(__name__)
 
@@ -89,15 +90,9 @@ def preprocess_recording(path: Path) -> pl.DataFrame:
 
 
 def preprocess_recording_to_parquet(path: Path, output_dir: Path) -> Path:
-    """
-    Preprocesses one recording and writes it to output_dir/<subject>.parquet.
-
-    The file is first written under a temporary name and then renamed.
-    """
+    """Preprocesses one recording and writes it to output_dir/<subject>.parquet."""
     output_path = output_dir / f"{path.stem}.parquet"
-    temporary_path = output_path.with_suffix(".tmp")
-    preprocess_recording(path).write_parquet(temporary_path)
-    temporary_path.replace(output_path)
+    write_parquet_atomically(preprocess_recording(path), output_path)
     return output_path
 
 

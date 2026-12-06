@@ -9,7 +9,13 @@ import pytest
 from src import features
 from src.config import Settings
 from src.constants import ACTIVITIES, SENSOR_COLUMNS, SIGNAL_COLUMNS
-from src.features import extract_dataset_features, extract_features, extract_features_to_parquet
+from src.features import (
+    extract_dataset_features,
+    extract_features,
+    extract_features_to_parquet,
+    get_feature_columns,
+    get_features_dir,
+)
 from src.windowing import WINDOW_SCHEMA, Windows
 
 WINDOW_SIZE = 100  # 2 s at 50 Hz
@@ -153,3 +159,13 @@ def test_main_extracts_features_for_every_window_length_and_dataset(monkeypatch)
         for window_s in [1, 2, 5]
         for dataset in ["harth", "har70plus"]
     ]
+
+
+def test_get_feature_columns_leaves_out_the_metadata():
+    columns = ["subject", "gravity_mean_back_x", "activity", "movement_energy_back_x", "frequency_power_back_x"]
+
+    assert get_feature_columns(columns) == ["gravity_mean_back_x", "movement_energy_back_x", "frequency_power_back_x"]
+
+
+def test_get_features_dir_separates_window_lengths_and_datasets():
+    assert get_features_dir(Path("data/features"), 5, "harth") == Path("data/features/window_5s/harth")

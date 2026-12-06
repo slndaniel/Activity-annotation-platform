@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     features_data_dir: Path = Path("data/features")
     split_file: Path = Path("configs/split.yaml")
     num_workers: int = 4
+    n_estimators: int = 200
+    mlflow_tracking_uri: str = "sqlite:///mlflow.db"
 
 
 @cache

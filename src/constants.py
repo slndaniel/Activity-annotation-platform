@@ -58,3 +58,13 @@ PURITY_COLUMN = "purity"
 # The window lengths compared in the window experiment, model selection
 WINDOW_LENGTHS_S = (1, 2, 5)
 WINDOW_OVERLAP = 0.5
+
+
+# The purity thresholds, a window is only used for training when at least this
+# fraction of its samples has its activity
+PURITY_THRESHOLDS = (0.0, 0.8, 1.0)
+PREDICTED_COLUMN = "predicted"
+
+# The name of the model in MLflow, and the alias of the version that is served.
+MODEL_NAME = "activity-classifier"
+CHAMPION_ALIAS = "champion"

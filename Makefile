@@ -1,4 +1,4 @@
-.PHONY: install test format format-check preprocess features
+.PHONY: install test format format-check preprocess features train mlflow-ui
 
 install:
 	pip install -r requirements.txt
@@ -20,3 +20,9 @@ preprocess:
 
 features:
 	python -m src.features
+
+train:
+	python -m src.training
+
+mlflow-ui:
+	mlflow ui --backend-store-uri sqlite:///mlflow.db

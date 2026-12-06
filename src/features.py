@@ -36,6 +36,19 @@ BACK_AXES, THIGH_AXES = SENSOR_COLUMNS[:3], SENSOR_COLUMNS[3:]
 # The movement signals that are correlated with each other: all pairs of axes, and the two magnitudes.
 CORRELATION_PAIRS = (*combinations(SENSOR_COLUMNS, 2), MAGNITUDE_COLUMNS)
 
+# Every feature name starts with one of these, the other columns are metadata
+FEATURE_PREFIXES = ("gravity_", "movement_", "frequency_")
+
+
+def get_feature_columns(columns: list[str]) -> list[str]:
+    """The feature columns among columns, in their original order."""
+    return [column for column in columns if column.startswith(FEATURE_PREFIXES)]
+
+
+def get_features_dir(features_data_dir: Path, window_s: float, dataset: str) -> Path:
+    """The directory with the feature files of one dataset for one window length."""
+    return features_data_dir / f"window_{window_s}s" / dataset
+
 
 def extract_features(windows: Windows) -> pl.DataFrame:
     """Returns the metadata of the windows with the 161 features of each window as extra columns."""
@@ -138,7 +151,7 @@ def main():
     for window_s, dataset in product(WINDOW_LENGTHS_S, DATASETS):
         output_paths = extract_dataset_features(
             settings.interim_data_dir / dataset,
-            settings.features_data_dir / f"window_{window_s}s" / dataset,
+            get_features_dir(settings.features_data_dir, window_s, dataset),
             window_s,
             settings.num_workers,
         )

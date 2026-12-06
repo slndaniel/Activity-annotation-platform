@@ -169,3 +169,5 @@ def test_get_feature_columns_leaves_out_the_metadata():
 
 def test_get_features_dir_separates_window_lengths_and_datasets():
     assert get_features_dir(Path("data/features"), 5, "harth") == Path("data/features/window_5s/harth")
+    assert get_features_dir(Path("data/features"), 5.0, "harth") == Path("data/features/window_5s/harth")
+    assert get_features_dir(Path("data/features"), 2.5, "harth") == Path("data/features/window_2.5s/harth")

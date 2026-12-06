@@ -1,4 +1,4 @@
-.PHONY: install test format format-check preprocess features train mlflow-ui
+.PHONY: install test format format-check preprocess features train mlflow-ui db-up db-down ingest prelabel
 
 install:
 	pip install -r requirements.txt
@@ -26,3 +26,15 @@ train:
 
 mlflow-ui:
 	mlflow ui --backend-store-uri sqlite:///mlflow.db
+
+db-up:
+	docker compose up -d --wait mysql
+
+db-down:
+	docker compose down
+
+ingest:
+	python -m src.ingest
+
+prelabel:
+	python -m src.prelabel

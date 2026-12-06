@@ -56,14 +56,6 @@ def _predictions(true: list[str], predicted: list[str]) -> pl.DataFrame:
     )
 
 
-@pytest.fixture
-def tracking_dir(tmp_path, monkeypatch):
-    """A new MLflow database in tmp_path. MLflow writes the artifacts (models, files) in the working directory."""
-    monkeypatch.chdir(tmp_path)
-    mlflow.set_tracking_uri(f"sqlite:///{tmp_path.as_posix()}/mlflow.db")
-    return tmp_path
-
-
 def test_load_windows_reads_the_labelled_windows_of_the_given_subjects(tmp_path):
     _write_windows(tmp_path, "S001", ["walking", None])
     _write_windows(tmp_path, "S002", ["running"])

@@ -27,6 +27,10 @@ class DatasetSplit(BaseModel):
             raise ValueError(f"The subjects {duplicates} are in more than one set.")
         return self
 
+    def get_sets(self) -> dict[str, str]:
+        """The set (seed, pool or test) of every subject."""
+        return {subject: name for name in ("seed", "pool", "test") for subject in getattr(self, name)}
+
 
 def load_split(path: Path) -> dict[str, DatasetSplit]:
     """Reads the split file, which maps each dataset to its DatasetSplit."""

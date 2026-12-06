@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     num_workers: int = 4
     n_estimators: int = 200
     mlflow_tracking_uri: str = "sqlite:///mlflow.db"
+    # The window length of the platform, the champion must use the same length.
+    window_s: float = 5
+    # The annotation store. The default is the MySQL container of docker-compose.yml with its development password.
+    database_url: str = "mysql+pymysql://har:har@localhost:3306/annotations"
 
 
 @cache

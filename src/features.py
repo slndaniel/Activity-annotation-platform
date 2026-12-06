@@ -46,8 +46,8 @@ def get_feature_columns(columns: list[str]) -> list[str]:
 
 
 def get_features_dir(features_data_dir: Path, window_s: float, dataset: str) -> Path:
-    """The directory with the feature files of one dataset for one window length."""
-    return features_data_dir / f"window_{window_s}s" / dataset
+    """The directory with the feature files of one dataset for one window length (5 and 5.0 both give window_5s)."""
+    return features_data_dir / f"window_{window_s:g}s" / dataset
 
 
 def extract_features(windows: Windows) -> pl.DataFrame:

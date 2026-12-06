@@ -4,6 +4,8 @@ harth:
   pool: [S006, S008, S009, S010, S014, S016, S023, S027, S028]  # labels hidden, revealed through annotation
   test: [S015, S018, S022, S025, S029]  # never annotated or trained on
 har70plus:
-  # TODO: choose pool/test subjects, with walking-aid users in both sets.
-  pool: []
-  test: []
+  # Five subjects used walking aids, but the dataset does not say which. 503, 505, 512, 513 and 514 are probably them:
+  # the HARTH model often predicts their walking as standing or cycling. Both sets get some of them, and the test set
+  # gets stairs from three people.
+  pool: [502, 503, 504, 506, 508, 510, 511, 512, 513, 515, 516, 517, 518]
+  test: [501, 505, 507, 509, 514]

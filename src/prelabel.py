@@ -25,30 +25,34 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Champion:
-    """The model that the champion alias points to, its version and the window length it was trained on."""
+    """The model that the champion alias points to and its version."""
 
     model: XGBClassifier
     version: int
-    window_s: float
 
 
-def load_champion() -> Champion:
-    """Loads the champion from the MLflow model registry."""
+def load_champion(window_s: float) -> Champion:
+    """
+    Loads the champion from the MLflow model registry. Raises ValueError when it was trained on windows of another
+    length than window_s: its features would be computed differently, and its predictions silently wrong.
+    """
     client = MlflowClient()
     version = client.get_model_version_by_alias(MODEL_NAME, CHAMPION_ALIAS)
-    # Load this exact version, since the alias could move to a newer version in the meantime.
+    champion_window_s = float(client.get_run(version.run_id).data.params["window_s"])
+    if champion_window_s != window_s:
+        raise ValueError(f"The champion uses {champion_window_s:g} s windows, the platform {window_s:g} s.")
+    # Load this exact version: the alias could move to a newer version in the meantime.
     model = mlflow.xgboost.load_model(f"models:/{MODEL_NAME}/{version.version}")
-    window_s = float(client.get_run(version.run_id).data.params["window_s"])
-    return Champion(model, int(version.version), window_s)
+    return Champion(model, int(version.version))
 
 
 def predict_probabilities(model: XGBClassifier, features: pl.DataFrame) -> pl.DataFrame:
     """Per window: the predicted activity, its probability and the probability of every activity."""
-    probabilities = model.predict_proba(features.select(get_feature_columns(features.columns)))
+    probabilities = model.predict_proba(features.select(get_feature_columns(features.columns))).astype(float)
     return pl.DataFrame(
         {
             "predicted": np.asarray(ACTIVITIES)[probabilities.argmax(axis=1)],
-            "confidence": probabilities.max(axis=1).astype(float),
+            "confidence": probabilities.max(axis=1),
             "probabilities": [dict(zip(ACTIVITIES, row.round(4).tolist(), strict=True)) for row in probabilities],
         }
     )
@@ -81,9 +85,7 @@ def main():
     logging.basicConfig(level=logging.INFO)
     settings = get_settings()
     mlflow.set_tracking_uri(settings.mlflow_tracking_uri)
-    champion = load_champion()
-    if champion.window_s != settings.window_s:
-        raise ValueError(f"The champion uses {champion.window_s:g} s windows, the platform {settings.window_s:g} s.")
+    champion = load_champion(settings.window_s)
     engine = create_engine(settings.database_url)
     for dataset in DATASETS:
         features_dir = get_features_dir(settings.features_data_dir, settings.window_s, dataset)

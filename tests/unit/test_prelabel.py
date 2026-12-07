@@ -28,18 +28,30 @@ def _stored_predictions(engine) -> pl.DataFrame:
         return pl.DataFrame([row._asdict() for row in connection.execute(select(predictions))])
 
 
-def test_load_champion_loads_the_model_the_alias_points_to(tracking_dir, model, feature_windows):
+@pytest.fixture
+def registered(tracking_dir, model):
+    """Two registered versions of the model: version 1 trained on 2 s windows, version 2 on 5 s windows."""
     for window_s in [2, 5]:
         with mlflow.start_run():
             mlflow.log_param("window_s", window_s)
-            info = mlflow.xgboost.log_model(model, name="model", registered_model_name=MODEL_NAME)
-    MlflowClient().set_registered_model_alias(MODEL_NAME, CHAMPION_ALIAS, info.registered_model_version)
+            mlflow.xgboost.log_model(model, name="model", registered_model_name=MODEL_NAME)
 
-    champion = load_champion()
 
-    assert (champion.version, champion.window_s) == (2, 5.0)
+def test_load_champion_loads_the_model_the_alias_points_to(registered, feature_windows):
+    MlflowClient().set_registered_model_alias(MODEL_NAME, CHAMPION_ALIAS, 2)
+
+    champion = load_champion(window_s=5)
+
+    assert champion.version == 2
     predicted = predict_probabilities(champion.model, feature_windows("S013", ["running"]))
     assert predicted["predicted"].to_list() == ["running"]
+
+
+def test_load_champion_refuses_a_champion_with_another_window_length(registered):
+    MlflowClient().set_registered_model_alias(MODEL_NAME, CHAMPION_ALIAS, 1)
+
+    with pytest.raises(ValueError, match="2 s windows, the platform 5 s"):
+        load_champion(window_s=5)
 
 
 def test_predict_probabilities_gives_the_most_likely_activity_and_its_probability(model, feature_windows):
@@ -58,7 +70,7 @@ def test_prelabel_dataset_stores_a_prediction_for_every_window(engine, tmp_path,
     write_features(tmp_path, "S006", ["lying", "cycling", None])
     register_windows(engine, "harth", tmp_path, split)
 
-    count = prelabel_dataset(engine, Champion(model, 1, 5.0), tmp_path, "harth")
+    count = prelabel_dataset(engine, Champion(model, 1), tmp_path, "harth")
 
     stored = _stored_predictions(engine).sort("window_id")
     assert count == 5
@@ -69,10 +81,10 @@ def test_prelabel_dataset_stores_a_prediction_for_every_window(engine, tmp_path,
 def test_prelabel_dataset_predicts_each_window_once_per_model_version(engine, tmp_path, write_features, model):
     write_features(tmp_path, "S012", ["walking", "sitting"])
     register_windows(engine, "harth", tmp_path, DatasetSplit(seed=["S012"]))
-    prelabel_dataset(engine, Champion(model, 1, 5.0), tmp_path, "harth")
+    prelabel_dataset(engine, Champion(model, 1), tmp_path, "harth")
 
-    assert prelabel_dataset(engine, Champion(model, 1, 5.0), tmp_path, "harth") == 0
-    assert prelabel_dataset(engine, Champion(model, 2, 5.0), tmp_path, "harth") == 2
+    assert prelabel_dataset(engine, Champion(model, 1), tmp_path, "harth") == 0
+    assert prelabel_dataset(engine, Champion(model, 2), tmp_path, "harth") == 2
     assert _stored_predictions(engine).height == 4
 
 
@@ -84,7 +96,7 @@ def test_main_prelabels_every_dataset_with_the_champion(monkeypatch, tmp_path, m
         database_url=f"sqlite:///{tmp_path.as_posix()}/annotations.db",
     )
     monkeypatch.setattr(prelabel, "get_settings", lambda: settings)
-    champion = Champion(model, 3, 5.0)
+    champion = Champion(model, 3)
 
     with (
         mock.patch.object(prelabel, "load_champion", return_value=champion),
@@ -96,14 +108,3 @@ def test_main_prelabels_every_dataset_with_the_champion(monkeypatch, tmp_path, m
         (champion, Path("features/window_5s/harth"), "harth"),
         (champion, Path("features/window_5s/har70plus"), "har70plus"),
     ]
-
-
-def test_main_refuses_a_champion_with_another_window_length(monkeypatch, tmp_path, model):
-    settings = Settings(window_s=5, mlflow_tracking_uri=f"sqlite:///{tmp_path.as_posix()}/mlflow.db")
-    monkeypatch.setattr(prelabel, "get_settings", lambda: settings)
-
-    with (
-        mock.patch.object(prelabel, "load_champion", return_value=Champion(model, 3, 2.0)),
-        pytest.raises(ValueError, match="2 s windows, the platform 5 s"),
-    ):
-        prelabel.main()

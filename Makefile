@@ -1,4 +1,4 @@
-.PHONY: install test format format-check preprocess features train mlflow-ui db-up db-down ingest prelabel
+.PHONY: install test format format-check preprocess features train mlflow-ui db-up ingest prelabel api up down
 
 install:
 	pip install -r requirements.txt
@@ -30,11 +30,17 @@ mlflow-ui:
 db-up:
 	docker compose up -d --wait mysql
 
-db-down:
-	docker compose down
-
 ingest:
 	python -m src.ingest
 
 prelabel:
 	python -m src.prelabel
+
+api:
+	uvicorn src.api:app --reload
+
+up:
+	docker compose up -d --build --wait
+
+down:
+	docker compose down

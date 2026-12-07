@@ -1,4 +1,4 @@
-# The services of the platform. For now only the annotation store; MLflow, Airflow and monitoring follow later.
+# The services of the platform. For now the annotation store and the API; MLflow, Airflow and monitoring follow.
 services:
   mysql:
     image: mysql:8.4
@@ -17,6 +17,19 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      HAR_DATABASE_URL: mysql+pymysql://har:${MYSQL_PASSWORD:-har}@mysql:3306/annotations
+      HAR_MLFLOW_TRACKING_URI: sqlite:///${PWD}/mlflow.db
+    volumes:
+      - ${PWD}:${PWD}:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
 
 volumes:
   mysql-data:

@@ -81,12 +81,17 @@ def map_labels(recording: pl.DataFrame) -> pl.DataFrame:
     return recording.with_columns(activity.alias(ACTIVITY_COLUMN)).drop(LABEL_COLUMN)
 
 
-def preprocess_recording(path: Path) -> pl.DataFrame:
-    """Loads one recording and returns it in blocks, at SAMPLE_RATE_HZ and with activity classes."""
-    recording = load_recording(path).pipe(split_into_blocks).pipe(downsample).pipe(map_labels)
+def preprocess(recording: pl.DataFrame, subject: str) -> pl.DataFrame:
+    """Returns a loaded recording in blocks, at SAMPLE_RATE_HZ and with activity classes."""
+    recording = recording.pipe(split_into_blocks).pipe(downsample).pipe(map_labels)
     return recording.select(
-        pl.lit(path.stem).alias(SUBJECT_COLUMN), BLOCK_COLUMN, TIMESTAMP_COLUMN, *SENSOR_COLUMNS, ACTIVITY_COLUMN
+        pl.lit(subject).alias(SUBJECT_COLUMN), BLOCK_COLUMN, TIMESTAMP_COLUMN, *SENSOR_COLUMNS, ACTIVITY_COLUMN
     )
+
+
+def preprocess_recording(path: Path) -> pl.DataFrame:
+    """Loads and preprocesses one recording; the file name is the subject."""
+    return preprocess(load_recording(path), path.stem)
 
 
 def preprocess_recording_to_parquet(path: Path, output_dir: Path) -> Path:

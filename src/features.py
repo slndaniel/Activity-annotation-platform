@@ -129,11 +129,15 @@ def _get_frequency_features(movement: np.ndarray) -> dict[str, np.ndarray]:
     }
 
 
+def compute_features(recording: pl.DataFrame, window_s: float) -> pl.DataFrame:
+    """Cuts a preprocessed recording into overlapping windows and returns their metadata and features."""
+    return extract_features(make_windows(recording, window_s, step_s=window_s * (1 - WINDOW_OVERLAP)))
+
+
 def extract_features_to_parquet(path: Path, output_dir: Path, window_s: float) -> Path:
-    """Cuts one preprocessed recording into windows and writes their features to output_dir/<subject>.parquet."""
-    windows = make_windows(pl.read_parquet(path), window_s, step_s=window_s * (1 - WINDOW_OVERLAP))
+    """Computes the features of one preprocessed recording and writes them to output_dir/<subject>.parquet."""
     output_path = output_dir / path.name
-    write_parquet_atomically(extract_features(windows), output_path)
+    write_parquet_atomically(compute_features(pl.read_parquet(path), window_s), output_path)
     return output_path
 
 

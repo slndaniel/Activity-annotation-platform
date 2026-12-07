@@ -1,4 +1,4 @@
-.PHONY: install test format format-check preprocess features train mlflow-ui db-up ingest prelabel api up down
+.PHONY: install test format format-check preprocess features train mlflow-ui db-up ingest prelabel api up down annotate
 
 install:
 	pip install -r requirements.txt
@@ -44,3 +44,6 @@ up:
 
 down:
 	docker compose down
+
+annotate:
+	python -m src.annotator $(ARGS)

@@ -1,25 +1,42 @@
 """
-The HTTP API: online predictions for a short sensor fragment, and the health checks that Kubernetes uses.
+The HTTP API: online predictions for a raw sensor fragment, the upload of new recordings, the annotation tasks and
+decisions with a minimal annotation page, and the health checks that Kubernetes uses.
 
-/predict runs the same preprocessing, windowing and feature code as the batch pipeline, so a window gets the same
-prediction online as in the pre-labels.
+/predict and the upload run the same preprocessing, windowing and feature code as the batch pipeline, so a window gets
+the same prediction online as in the pre-labels.
 """
 
 import logging
+import random
+import shutil
 from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
 
 import mlflow
 import polars as pl
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field, NaiveDatetime
-from sqlalchemy import create_engine, text
-from sqlalchemy.exc import SQLAlchemyError
+from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field, NaiveDatetime, model_validator
+from sqlalchemy import create_engine, exists, func, insert, select, text
+from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 
 from src.config import get_settings
-from src.constants import END_COLUMN, FILTER_MARGIN_S, START_COLUMN, TIMESTAMP_COLUMN
-from src.features import compute_features
-from src.prelabel import load_champion, predict_probabilities
-from src.preprocessing import preprocess
+from src.constants import (
+    ACTIVITIES,
+    DATASETS,
+    END_COLUMN,
+    FILTER_MARGIN_S,
+    SENSOR_COLUMNS,
+    START_COLUMN,
+    SUBJECT_COLUMN,
+    TIMESTAMP_COLUMN,
+)
+from src.database import DECISIONS, annotations, predictions, windows
+from src.features import compute_features, extract_features_to_parquet, get_features_dir
+from src.ingest import METADATA_COLUMNS, register_windows
+from src.prelabel import load_champion, predict_probabilities, prelabel_dataset
+from src.preprocessing import preprocess, preprocess_recording_to_parquet
 
 logger = logging.getLogger(__name__)
 
@@ -29,12 +46,12 @@ async def lifespan(app: FastAPI):
     """Runs once at startup (before yield) and once at shutdown (after yield)."""
     settings = get_settings()
     mlflow.set_tracking_uri(settings.mlflow_tracking_uri)
-    app.state.window_s = settings.window_s
+    app.state.settings = settings
     app.state.engine = create_engine(settings.database_url, pool_pre_ping=True)
     try:
         app.state.champion = load_champion(settings.window_s)
     except Exception:
-        # The API still starts, so /health answers, but /ready and /predict report that there is no model.
+        # The API still starts, so /health answers, but the other endpoints report that there is no model.
         logger.exception("Could not load the champion.")
         app.state.champion = None
     yield
@@ -42,6 +59,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Activity annotation platform", lifespan=lifespan)
+
+Dataset = Literal[DATASETS]
 
 
 class Sample(BaseModel):
@@ -57,10 +76,32 @@ class Sample(BaseModel):
 
 
 class Fragment(BaseModel):
-    """A raw fragment at 50 Hz or a multiple of it. Longer recordings go through the dataset upload instead."""
+    """A raw fragment at 50 Hz or a multiple of it. Longer recordings go through the upload instead."""
 
     # The upper bound (10 minutes at 100 Hz) keeps one request from using all the memory of the API.
     samples: list[Sample] = Field(min_length=2, max_length=60_000)
+
+
+class Annotation(BaseModel):
+    """The decision of an annotator about one window, given the suggestion of shown_model_version."""
+
+    window_id: int
+    annotator: str = Field(min_length=1, max_length=64)
+    decision: Literal[DECISIONS]
+    activity: Literal[ACTIVITIES] | None = None
+    shown_model_version: int | None = None
+
+    @model_validator(mode="after")
+    def _check_activity(self) -> "Annotation":
+        if (self.activity is None) != (self.decision == "cant_tell"):
+            raise ValueError("accept and relabel need an activity, cant_tell has none.")
+        return self
+
+
+@app.exception_handler(OperationalError)
+def database_unreachable(request, error):
+    """Every endpoint that cannot reach the database answers 503 (try again later) instead of crashing with a 500."""
+    return JSONResponse({"detail": "The database is not reachable."}, status_code=503)
 
 
 def get_champion():
@@ -94,13 +135,110 @@ def predict(fragment: Fragment):
     edge get a prediction.
     """
     champion = get_champion()
+    window_s = app.state.settings.window_s
     recording = pl.DataFrame([sample.model_dump() for sample in fragment.samples]).sort(TIMESTAMP_COLUMN)
     try:
-        features = compute_features(preprocess(recording, subject="fragment"), app.state.window_s)
+        features = compute_features(preprocess(recording, subject="fragment"), window_s)
     except ValueError as error:  # a sample rate that is not a multiple of 50 Hz
         raise HTTPException(422, str(error)) from None
     if features.is_empty():
-        minimum_s = app.state.window_s + 2 * FILTER_MARGIN_S
-        raise HTTPException(422, f"The fragment needs at least {minimum_s:g} s of samples without gaps.")
-    windows = features.select(START_COLUMN, END_COLUMN).hstack(predict_probabilities(champion.model, features))
-    return {"model_version": champion.version, "windows": windows.to_dicts()}
+        raise HTTPException(422, f"The fragment needs at least {window_s + 2 * FILTER_MARGIN_S:g} s without gaps.")
+    predicted = features.select(START_COLUMN, END_COLUMN).hstack(predict_probabilities(champion.model, features))
+    return {"model_version": champion.version, "windows": predicted.to_dicts()}
+
+
+@app.post("/recordings/{dataset}", status_code=201)
+def upload_recording(dataset: Dataset, file: UploadFile):
+    """
+    Adds the recording of a new subject (a CSV file named after the subject, as in the datasets) to the pool, and
+    pre-labels its windows right away, so they can be annotated. Labels in the file go to the oracle.
+    """
+    champion = get_champion()
+    settings = app.state.settings
+    subject = Path(file.filename).stem
+    with app.state.engine.connect() as connection:
+        query = select(windows.c.window_id).where(windows.c.dataset == dataset, windows.c[SUBJECT_COLUMN] == subject)
+        if connection.execute(query.limit(1)).first():
+            raise HTTPException(409, f"{subject} of {dataset} is already registered.")
+
+    raw_path = settings.raw_data_dir / dataset / f"{subject}.csv"
+    interim_dir = settings.interim_data_dir / dataset
+    features_dir = get_features_dir(settings.features_data_dir, settings.window_s, dataset)
+    for directory in [raw_path.parent, interim_dir, features_dir]:
+        directory.mkdir(parents=True, exist_ok=True)
+    with raw_path.open("wb") as raw_file:
+        shutil.copyfileobj(file.file, raw_file)
+    try:
+        interim_path = preprocess_recording_to_parquet(raw_path, interim_dir)
+        features_path = extract_features_to_parquet(interim_path, features_dir, settings.window_s)
+    except (ValueError, pl.exceptions.PolarsError) as error:  # a missing column, a bad timestamp or sample rate
+        raw_path.unlink()
+        raise HTTPException(422, f"{file.filename}: {error}") from None
+
+    metadata = pl.read_parquet(features_path, columns=METADATA_COLUMNS).with_columns(split=pl.lit("pool"))
+    if metadata.is_empty():
+        raise HTTPException(422, f"{file.filename} has no part without gaps long enough for one window.")
+    registered = register_windows(app.state.engine, dataset, metadata)
+    predicted = prelabel_dataset(app.state.engine, champion, features_dir, dataset)
+    return {"subject": subject, "windows": registered, "predicted": predicted, "model_version": champion.version}
+
+
+@app.get("/tasks/next")
+def next_task(dataset: Dataset, strategy: Literal["uncertainty", "random"] = "uncertainty"):
+    """
+    A pool window that nobody has annotated yet, with the suggestion of the champion and the signals to show:
+    the window with the lowest confidence (uncertainty sampling) or a random one (the baseline).
+    """
+    champion = get_champion()
+    is_annotated = exists().where(annotations.c.window_id == windows.c.window_id)
+    query = (
+        select(
+            windows.c.window_id,
+            windows.c[SUBJECT_COLUMN],
+            windows.c[START_COLUMN],
+            windows.c[END_COLUMN],
+            predictions.c.predicted,
+            predictions.c.confidence,
+            predictions.c.probabilities,
+        )
+        .join(predictions, predictions.c.window_id == windows.c.window_id)
+        .where(
+            windows.c.dataset == dataset,
+            windows.c.split == "pool",
+            predictions.c.model_version == champion.version,
+            ~is_annotated,
+        )
+        .order_by(predictions.c.confidence, windows.c.window_id)
+    )
+    with app.state.engine.connect() as connection:
+        if strategy == "random":
+            count = connection.execute(select(func.count()).select_from(query.subquery())).scalar_one()
+            query = query.offset(random.randrange(count)) if count else query
+        task = connection.execute(query.limit(1)).mappings().first()
+    if task is None:
+        raise HTTPException(404, f"No windows of {dataset} left to annotate.")
+
+    path = app.state.settings.interim_data_dir / dataset / f"{task[SUBJECT_COLUMN]}.parquet"
+    signals = (
+        pl.scan_parquet(path)
+        .filter(pl.col(TIMESTAMP_COLUMN).is_between(task[START_COLUMN], task[END_COLUMN]))
+        .select(*SENSOR_COLUMNS)
+        .collect()
+    )
+    return {**task, "model_version": champion.version, "signals": signals.to_dict(as_series=False)}
+
+
+@app.post("/annotations", status_code=201)
+def annotate(annotation: Annotation):
+    """Stores the decision. Each annotator decides a max of once per window."""
+    try:
+        with app.state.engine.begin() as connection:
+            result = connection.execute(insert(annotations), annotation.model_dump())
+    except IntegrityError:
+        raise HTTPException(409, "The window does not exist, or the annotator already annotated it.") from None
+    return {"annotation_id": result.inserted_primary_key[0]}
+
+
+@app.get("/")
+def annotation_page():
+    return FileResponse(Path(__file__).with_name("annotate.html"))

@@ -11,7 +11,7 @@ from src import prelabel
 from src.config import Settings
 from src.constants import ACTIVITIES, CHAMPION_ALIAS, MODEL_NAME
 from src.database import predictions
-from src.ingest import register_windows
+from src.ingest import read_window_metadata, register_windows
 from src.prelabel import Champion, load_champion, predict_probabilities, prelabel_dataset
 from src.split import DatasetSplit
 from src.training import train_model
@@ -68,7 +68,7 @@ def test_prelabel_dataset_stores_a_prediction_for_every_window(engine, tmp_path,
     split = DatasetSplit(seed=["S012"], pool=["S006"])
     write_features(tmp_path, "S012", ["walking", "sitting"])
     write_features(tmp_path, "S006", ["lying", "cycling", None])
-    register_windows(engine, "harth", tmp_path, split)
+    register_windows(engine, "harth", read_window_metadata(tmp_path, split))
 
     count = prelabel_dataset(engine, Champion(model, 1), tmp_path, "harth")
 
@@ -80,7 +80,7 @@ def test_prelabel_dataset_stores_a_prediction_for_every_window(engine, tmp_path,
 
 def test_prelabel_dataset_predicts_each_window_once_per_model_version(engine, tmp_path, write_features, model):
     write_features(tmp_path, "S012", ["walking", "sitting"])
-    register_windows(engine, "harth", tmp_path, DatasetSplit(seed=["S012"]))
+    register_windows(engine, "harth", read_window_metadata(tmp_path, DatasetSplit(seed=["S012"])))
     prelabel_dataset(engine, Champion(model, 1), tmp_path, "harth")
 
     assert prelabel_dataset(engine, Champion(model, 1), tmp_path, "harth") == 0

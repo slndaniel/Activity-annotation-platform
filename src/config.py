@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     window_s: float = 5
     # The annotation store. The default is the MySQL container of docker-compose.yml with its development password.
     database_url: str = "mysql+pymysql://har:har@localhost:3306/annotations"
+    # The API that the simulated annotator uses.
+    api_url: str = "http://localhost:8000"
 
 
 @cache

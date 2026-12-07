@@ -4,12 +4,17 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import mlflow
+import numpy as np
 import polars as pl
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 
-from src.constants import ACTIVITIES
+from src import api
+from src.config import Settings
+from src.constants import ACTIVITIES, SENSOR_COLUMNS, TIMESTAMP_FORMAT
 from src.database import create_tables
+from src.prelabel import Champion
 
 
 @pytest.fixture
@@ -65,3 +70,69 @@ def write_features():
         _feature_windows(subject, activities).write_parquet(features_dir / f"{subject}.parquet")
 
     return write
+
+
+class FakeModel:
+    """Predicts sitting (0.9) or walking (0.1) for every window, and checks that it gets the 161 features."""
+
+    def predict_proba(self, features):
+        assert features.shape[1] == 161
+        probabilities = np.zeros(len(ACTIVITIES))
+        probabilities[[ACTIVITIES.index("sitting"), ACTIVITIES.index("walking")]] = [0.9, 0.1]
+        return np.tile(probabilities, (len(features), 1))
+
+
+@pytest.fixture
+def api_client(monkeypatch, tmp_path):
+    """
+    A function that returns a test client of the API with the given champion (None: loading fails), the data
+    directories in tmp_path/data and the SQLite file of the engine fixture (or database_url).
+    """
+
+    def make(champion: Champion | None, database_url: str | None = None) -> TestClient:
+        settings = Settings(
+            window_s=5,
+            raw_data_dir=tmp_path / "data/raw",
+            interim_data_dir=tmp_path / "data/interim",
+            features_data_dir=tmp_path / "data/features",
+            database_url=database_url or f"sqlite:///{tmp_path.as_posix()}/annotations.db",
+        )
+        monkeypatch.setattr(api, "get_settings", lambda: settings)
+
+        def load_champion(window_s):
+            if champion is None:
+                raise ValueError("No champion.")
+            return champion
+
+        monkeypatch.setattr(api, "load_champion", load_champion)
+        return TestClient(api.app)
+
+    return make
+
+
+@pytest.fixture
+def client(api_client, engine):
+    """The API with FakeModel as champion version 3 and an empty annotation store."""
+    with api_client(Champion(FakeModel(), 3)) as client:
+        yield client
+
+
+@pytest.fixture
+def recording_csv():
+    """
+    A function that returns a recording file as in the datasets: seconds of samples at 50 Hz with a slow sine on every
+    axis and, when label_at is given, the label code label_at(second) of each sample.
+    """
+
+    def make(seconds: float, label_at=None) -> bytes:
+        lines = ["timestamp," + ",".join(SENSOR_COLUMNS) + (",label" if label_at else "")]
+        for i in range(round(seconds * 50)):
+            second = i / 50
+            timestamp = (datetime(2019, 1, 12) + timedelta(seconds=second)).strftime(
+                TIMESTAMP_FORMAT.replace("%.f", ".%f")
+            )
+            line = timestamp + f",{np.sin(second):.4f}" * len(SENSOR_COLUMNS)
+            lines.append(line + (f",{label_at(second)}" if label_at else ""))
+        return "\n".join(lines).encode()
+
+    return make

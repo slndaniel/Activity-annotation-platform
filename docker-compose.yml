@@ -27,6 +27,8 @@ services:
       HAR_MLFLOW_TRACKING_URI: sqlite:///${PWD}/mlflow.db
     volumes:
       - ${PWD}:${PWD}:ro
+      # The recordings and their windows, upload writes it, tasks read it
+      - ./data:/app/data
     depends_on:
       mysql:
         condition: service_healthy

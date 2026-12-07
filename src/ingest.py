@@ -31,26 +31,22 @@ METADATA_COLUMNS = [SUBJECT_COLUMN, BLOCK_COLUMN, START_COLUMN, END_COLUMN, ACTI
 def read_window_metadata(features_dir: Path, split: DatasetSplit) -> pl.DataFrame:
     """
     The metadata of the windows in all feature files of features_dir, with the set (seed, pool or test) of their
-    subject. Raises ValueError for a subject that is not in the split.
+    subject. Subjects that are not in the split were uploaded later, and go to the pool.
     """
     metadata = pl.concat(
         [pl.read_parquet(path, columns=METADATA_COLUMNS) for path in sorted(features_dir.glob("*.parquet"))]
     )
-    sets = split.get_sets()
-    unknown = sorted(set(metadata[SUBJECT_COLUMN]) - sets.keys())
-    if unknown:
-        raise ValueError(f"The subjects {unknown} are not in the split.")
-    return metadata.with_columns(split=pl.col(SUBJECT_COLUMN).replace_strict(sets))
+    return metadata.with_columns(split=pl.col(SUBJECT_COLUMN).replace_strict(split.get_sets(), default="pool"))
 
 
-def register_windows(engine: Engine, dataset: str, features_dir: Path, split: DatasetSplit) -> int:
+def register_windows(engine: Engine, dataset: str, metadata: pl.DataFrame) -> int:
     """
-    Registers the windows of the dataset that are not registered yet, and the activity and purity of the new labelled
-    pool windows in the oracle. Returns the number of new windows.
+    Registers the windows in metadata (with their set in the split column) that are not registered yet, and the
+    activity and purity of the new labelled pool windows in the oracle. Returns the number of new windows.
 
     Everything happens in one transaction: after a failure no window is registered, and running it again registers all.
     """
-    metadata = read_window_metadata(features_dir, split).with_columns(dataset=pl.lit(dataset))
+    metadata = metadata.with_columns(dataset=pl.lit(dataset))
     with engine.begin() as connection:
         new = metadata.join(get_window_ids(connection, dataset), on=[SUBJECT_COLUMN, START_COLUMN], how="anti")
         if new.is_empty():
@@ -76,7 +72,7 @@ def main():
     split = load_split(settings.split_file)
     for dataset in DATASETS:
         features_dir = get_features_dir(settings.features_data_dir, settings.window_s, dataset)
-        count = register_windows(engine, dataset, features_dir, split[dataset])
+        count = register_windows(engine, dataset, read_window_metadata(features_dir, split[dataset]))
         logger.info(f"Registered {count} new windows of {dataset}.")
 
 

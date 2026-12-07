@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Activity annotation</title>
+  <style>
+    body { font-family: sans-serif; max-width: 960px; margin: 0.5em auto; padding: 0 1em; }
+    h1 { margin: 0.3em 0; }
+    p { margin: 0.5em 0; }
+    svg { display: block; width: 100%; height: 260px; border: 1px solid #ccc; }
+    .sensor { position: absolute; left: 6px; font-size: 0.85em; color: #555; }
+    button, select, input { font-size: 1em; margin: 0.2em; }
+  </style>
+</head>
+<body>
+  <h1>Activity annotation</h1>
+  <p>
+    Annotator <input id="annotator" value="human">
+    Dataset <select id="dataset"><option>har70plus</option><option>harth</option></select>
+    Strategy <select id="strategy"><option>uncertainty</option><option>random</option></select>
+    <button onclick="nextTask()">Next window</button>
+  </p>
+  <!-- The file field itself is hidden: browsers label it in their own language. -->
+  <p>Upload a recording (CSV named after the subject):
+    <input type="file" id="file" accept=".csv" hidden onchange="$('filename').textContent = this.files[0].name">
+    <button onclick="$('file').click()">Choose file</button> <span id="filename">no file chosen</span>
+    <button onclick="upload()">Upload</button></p>
+  <p id="info"></p>
+  <!-- A real system shows the chest-camera video of the window here; the public datasets do not include it. -->
+  <p style="height: 90px; background: #eee; display: flex; align-items: center; justify-content: center">Video of this window (not in the public data)</p>
+  <!-- 5 s at 50 Hz is 250 samples. The back sensor in the top half, the thigh in the bottom half, each -2 to 2 g. -->
+  <div style="position: relative">
+    <svg id="plot" viewBox="0 0 250 320" preserveAspectRatio="none"></svg>
+    <span class="sensor" style="top: 4px">Back (−2 to 2 g)</span>
+    <span class="sensor" style="top: 134px">Thigh (−2 to 2 g)</span>
+  </div>
+  <p id="legend"></p>
+  <p>
+    <select id="activity" onchange="updateSaveButton()"></select>
+    <button id="save" onclick="save()">Accept</button>
+    <button onclick="send('cant_tell', null)">Can't tell</button>
+  </p>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const AXES = ["back_x", "back_y", "back_z", "thigh_x", "thigh_y", "thigh_z"];
+    const COLORS = ["#d62728", "#2ca02c", "#1f77b4", "#d62728", "#2ca02c", "#1f77b4"];
+    let task = null;
+
+    $("legend").innerHTML = AXES.slice(0, 3).map((axis, i) => `<span style="color:${COLORS[i]}">${axis.slice(5)}</span>`).join(" ");
+
+    async function show(response) {
+      const body = await response.json();
+      $("info").textContent = response.ok ? "" : JSON.stringify(body.detail);
+      return response.ok ? body : null;
+    }
+
+    async function nextTask() {
+      const params = new URLSearchParams({dataset: $("dataset").value, strategy: $("strategy").value});
+      task = await show(await fetch(`/tasks/next?${params}`));
+      $("plot").innerHTML = "";
+      if (!task) return;
+      $("info").textContent = `${task.subject}, ${task.start}: suggestion ${task.predicted} ` +
+        `(confidence ${task.confidence.toFixed(2)}, model version ${task.model_version})`;
+      $("activity").innerHTML = Object.keys(task.probabilities).map((a) => `<option>${a}</option>`).join("");
+      $("activity").value = task.predicted;
+      updateSaveButton();
+      // A grey line between the two sensors, then one line per axis.
+      $("plot").innerHTML = `<line x1="0" y1="160" x2="250" y2="160" stroke="#ccc" vector-effect="non-scaling-stroke"/>` +
+        AXES.map((axis, i) => {
+          const middle = i < 3 ? 80 : 240;
+          const points = task.signals[axis].map((value, x) => `${x},${middle - value * 40}`).join(" ");
+          return `<polyline fill="none" stroke="${COLORS[i]}" vector-effect="non-scaling-stroke" points="${points}"/>`;
+        }).join("");
+    }
+
+    function updateSaveButton() {
+      const activity = $("activity").value;
+      $("save").textContent = activity === task.predicted ? "Accept" : `Relabel as ${activity}`;
+    }
+
+    function save() {
+      if (!task) return;
+      const activity = $("activity").value;
+      send(activity === task.predicted ? "accept" : "relabel", activity);
+    }
+
+    async function send(decision, activity) {
+      if (!task) return;
+      const body = {window_id: task.window_id, annotator: $("annotator").value, decision, activity,
+                    shown_model_version: task.model_version};
+      const response = await fetch("/annotations", {method: "POST", headers: {"Content-Type": "application/json"},
+                                                    body: JSON.stringify(body)});
+      if (await show(response)) nextTask();
+    }
+
+    async function upload() {
+      const form = new FormData();
+      form.append("file", $("file").files[0]);
+      $("info").textContent = "Uploading and pre-labelling...";
+      const result = await show(await fetch(`/recordings/${$("dataset").value}`, {method: "POST", body: form}));
+      if (result) $("info").textContent = `${result.subject}: ${result.windows} windows registered and pre-labelled.`;
+    }
+
+    nextTask();
+  </script>
+</body>
+</html>

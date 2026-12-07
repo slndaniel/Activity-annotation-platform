@@ -30,18 +30,17 @@ def test_read_window_metadata_adds_the_set_of_each_subject(tmp_path, write_featu
     assert metadata.select("subject", "split").rows() == [("S006", "pool"), ("S012", "seed"), ("S012", "seed")]
 
 
-def test_read_window_metadata_raises_on_a_subject_outside_the_split(tmp_path, write_features):
+def test_read_window_metadata_puts_an_uploaded_subject_in_the_pool(tmp_path, write_features):
     write_features(tmp_path, "S099", ["walking"])
 
-    with pytest.raises(ValueError, match="S099"):
-        read_window_metadata(tmp_path, SPLIT)
+    assert read_window_metadata(tmp_path, SPLIT)["split"].to_list() == ["pool"]
 
 
 def test_register_windows_hides_the_activities_of_the_pool_in_the_oracle(engine, tmp_path, write_features):
     write_features(tmp_path, "S012", ["walking", "sitting"])
     write_features(tmp_path, "S006", ["lying", "cycling", None])
 
-    count = register_windows(engine, "harth", tmp_path, SPLIT)
+    count = register_windows(engine, "harth", read_window_metadata(tmp_path, SPLIT))
 
     registered = _read(engine, windows)
     assert count == 5
@@ -54,14 +53,14 @@ def test_register_windows_hides_the_activities_of_the_pool_in_the_oracle(engine,
 
 def test_register_windows_twice_registers_only_the_new_windows(engine, tmp_path, write_features):
     write_features(tmp_path, "S012", ["walking", "sitting"])
-    register_windows(engine, "harth", tmp_path, SPLIT)
+    register_windows(engine, "harth", read_window_metadata(tmp_path, SPLIT))
     write_features(tmp_path, "S006", ["lying"])
 
-    count = register_windows(engine, "harth", tmp_path, SPLIT)
+    count = register_windows(engine, "harth", read_window_metadata(tmp_path, SPLIT))
 
     assert count == 1
     assert _read(engine, windows).height == 3
-    assert register_windows(engine, "harth", tmp_path, SPLIT) == 0
+    assert register_windows(engine, "harth", read_window_metadata(tmp_path, SPLIT)) == 0
 
 
 def test_register_windows_registers_nothing_when_it_fails(engine, tmp_path, write_features):
@@ -73,7 +72,7 @@ def test_register_windows_registers_nothing_when_it_fails(engine, tmp_path, writ
     )
 
     with pytest.raises(IntegrityError, match="purity"):
-        register_windows(engine, "harth", tmp_path, SPLIT)
+        register_windows(engine, "harth", read_window_metadata(tmp_path, SPLIT))
 
     assert _read(engine, windows).is_empty()
 
@@ -89,12 +88,11 @@ def test_main_registers_every_dataset(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(ingest, "get_settings", lambda: settings)
 
-    with mock.patch.object(ingest, "register_windows", return_value=0) as register_mock:
+    with (
+        mock.patch.object(ingest, "read_window_metadata") as read_mock,
+        mock.patch.object(ingest, "register_windows", return_value=0) as register_mock,
+    ):
         ingest.main()
 
-    calls = register_mock.call_args_list
-    assert [call.args[1:3] for call in calls] == [
-        ("harth", Path("features/window_5s/harth")),
-        ("har70plus", Path("features/window_5s/har70plus")),
-    ]
-    assert calls[1].args[3].test == ["501"]
+    assert [call.args[1] for call in register_mock.call_args_list] == ["harth", "har70plus"]
+    read_mock.assert_any_call(Path("features/window_5s/har70plus"), DatasetSplit(test=["501"]))

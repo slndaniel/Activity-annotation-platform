@@ -16,7 +16,7 @@ from typing import Literal
 import mlflow
 import polars as pl
 from fastapi import FastAPI, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field, NaiveDatetime, model_validator
 from sqlalchemy import create_engine, exists, func, insert, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from src.config import get_settings
 from src.constants import (
     ACTIVITIES,
+    ACTIVITY_COLUMN,
     DATASETS,
     END_COLUMN,
     FILTER_MARGIN_S,
@@ -32,11 +33,12 @@ from src.constants import (
     SUBJECT_COLUMN,
     TIMESTAMP_COLUMN,
 )
-from src.database import DECISIONS, annotations, predictions, windows
+from src.database import DECISIONS, annotations, get_annotated_windows, predictions, windows
 from src.features import compute_features, extract_features_to_parquet, get_features_dir
-from src.ingest import METADATA_COLUMNS, register_windows
+from src.ingest import METADATA_COLUMNS, read_window_metadata, register_windows
 from src.prelabel import load_champion, predict_probabilities, prelabel_dataset
 from src.preprocessing import preprocess, preprocess_recording_to_parquet
+from src.split import load_split
 
 logger = logging.getLogger(__name__)
 
@@ -237,6 +239,31 @@ def annotate(annotation: Annotation):
     except IntegrityError:
         raise HTTPException(409, "The window does not exist, or the annotator already annotated it.") from None
     return {"annotation_id": result.inserted_primary_key[0]}
+
+
+EXPORT_COLUMNS = [SUBJECT_COLUMN, START_COLUMN, END_COLUMN, ACTIVITY_COLUMN, "split", "source", "annotator"]
+
+
+@app.get("/export")
+def export(dataset: Dataset, labels: Literal["all", "dataset", "annotations"] = "all"):
+    """
+    The labelled windows of the dataset as a CSV file, with the source of each label: the labels of the dataset itself
+    (of the seed and test subjects), the activities that annotators accepted or relabelled, or both. The hidden labels
+    of the pool (the oracle) are never exported.
+    """
+    frames = []
+    if labels != "annotations":
+        settings = app.state.settings
+        features_dir = get_features_dir(settings.features_data_dir, settings.window_s, dataset)
+        original = read_window_metadata(features_dir, load_split(settings.split_file)[dataset])
+        original = original.filter(pl.col("split").is_in(["seed", "test"]), pl.col(ACTIVITY_COLUMN).is_not_null())
+        frames.append(original.with_columns(source=pl.lit("dataset"), annotator=pl.lit(None, pl.String)))
+    if labels != "dataset":
+        with app.state.engine.connect() as connection:
+            frames.append(get_annotated_windows(connection, dataset).with_columns(source=pl.lit("annotation")))
+    exported = pl.concat([frame.select(EXPORT_COLUMNS) for frame in frames])
+    headers = {"Content-Disposition": f'attachment; filename="{dataset}_{labels}.csv"'}
+    return Response(exported.write_csv(), media_type="text/csv", headers=headers)
 
 
 @app.get("/")

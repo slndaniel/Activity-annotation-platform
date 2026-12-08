@@ -25,7 +25,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects import mysql
 
-from src.constants import ACTIVITIES, START_COLUMN, SUBJECT_COLUMN
+from src.constants import ACTIVITIES, ACTIVITY_COLUMN, END_COLUMN, START_COLUMN, SUBJECT_COLUMN
 
 # MySQL keeps only whole seconds in a DATETIME by default, but windows start every 2.5 s: fsp=6 keeps microseconds.
 PRECISE_DATETIME = DateTime().with_variant(mysql.DATETIME(fsp=6), "mysql")
@@ -88,6 +88,16 @@ oracle = Table(
 WINDOW_ID_SCHEMA = {"window_id": pl.Int64, SUBJECT_COLUMN: pl.String, START_COLUMN: pl.Datetime("us")}
 
 
+ANNOTATED_SCHEMA = {
+    SUBJECT_COLUMN: pl.String,
+    START_COLUMN: pl.Datetime("us"),
+    END_COLUMN: pl.Datetime("us"),
+    ACTIVITY_COLUMN: pl.Enum(ACTIVITIES),
+    "split": pl.String,
+    "annotator": pl.String,
+}
+
+
 def create_tables(engine: Engine):
     """Creates the tables that do not exist yet; existing tables and their rows are kept."""
     metadata.create_all(engine)
@@ -99,3 +109,25 @@ def get_window_ids(connection: Connection, dataset: str) -> pl.DataFrame:
         windows.c.dataset == dataset
     )
     return pl.DataFrame(connection.execute(query).all(), schema=WINDOW_ID_SCHEMA, orient="row")
+
+
+def get_annotated_windows(connection: Connection, dataset: str) -> pl.DataFrame:
+    """
+    Every window of the dataset that an annotator accepted or relabelled, with that activity. When several annotators
+    decided about a window, the latest decision counts. Windows that nobody could tell are left out.
+    """
+    query = (
+        select(
+            windows.c[SUBJECT_COLUMN],
+            windows.c[START_COLUMN],
+            windows.c[END_COLUMN],
+            annotations.c.activity,
+            windows.c.split,
+            annotations.c.annotator,
+        )
+        .join(annotations, annotations.c.window_id == windows.c.window_id)
+        .where(windows.c.dataset == dataset, annotations.c.decision != "cant_tell")
+        .order_by(annotations.c.annotation_id)
+    )
+    annotated = pl.DataFrame(connection.execute(query).all(), schema=ANNOTATED_SCHEMA, orient="row")
+    return annotated.unique([SUBJECT_COLUMN, START_COLUMN], keep="last", maintain_order=True)

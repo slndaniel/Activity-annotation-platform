@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     database_url: str = "mysql+pymysql://har:har@localhost:3306/annotations"
     # The API that the simulated annotator uses.
     api_url: str = "http://localhost:8000"
+    retrain_min_annotations: int = 100
 
 
 @cache

@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 
 import numpy as np
+import polars as pl
 import pytest
 from sqlalchemy import select, update
 
@@ -207,3 +208,25 @@ def test_the_annotation_page_is_served(client):
 
     assert response.status_code == 200
     assert "<title>Activity annotation</title>" in response.text
+
+
+SEED_LABELS = [("S012", "walking", "seed", "dataset", None), ("S012", "sitting", "seed", "dataset", None)]
+ANNOTATION_LABELS = [("S100", "walking", "pool", "annotation", "a")]
+
+
+@pytest.mark.parametrize(
+    "labels, expected",
+    [("dataset", SEED_LABELS), ("annotations", ANNOTATION_LABELS), ("all", SEED_LABELS + ANNOTATION_LABELS)],
+)
+def test_export_gives_the_chosen_labels_with_their_source(client, uploaded, write_features, tmp_path, labels, expected):
+    # S012 is a seed subject in configs/split.yaml. The uploaded S100 is in the pool: only its annotations count.
+    write_features(tmp_path / "data/features/window_5s/harth", "S012", ["walking", "sitting"])
+    client.post("/annotations", json={"window_id": 4, "annotator": "a", "decision": "relabel", "activity": "walking"})
+    client.post("/annotations", json={"window_id": 3, "annotator": "a", "decision": "cant_tell"})
+
+    response = client.get("/export", params={"dataset": "harth", "labels": labels})
+
+    assert response.headers["content-disposition"] == f'attachment; filename="harth_{labels}.csv"'
+    exported = pl.read_csv(response.content)
+    assert exported.columns == ["subject", "start", "end", "activity", "split", "source", "annotator"]
+    assert exported.select("subject", "activity", "split", "source", "annotator").rows() == expected

@@ -17,6 +17,25 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  mlflow:
+    image: har-platform
+    build: .
+    # The MLflow database of the repository keeps the runs and models of before. New models are stored in mlartifacts/
+    # and served through this server, so the other containers only need its address.
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:///${PWD}/mlflow.db --artifacts-destination ${PWD}/mlartifacts
+      --allowed-hosts mlflow:5000,localhost:*
+    ports:
+      - "5000:5000"
+    volumes:
+      - ${PWD}:${PWD}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
     
   api:
     build: .
@@ -24,7 +43,7 @@ services:
       - "8000:8000"
     environment:
       HAR_DATABASE_URL: mysql+pymysql://har:${MYSQL_PASSWORD:-har}@mysql:3306/annotations
-      HAR_MLFLOW_TRACKING_URI: sqlite:///${PWD}/mlflow.db
+      HAR_MLFLOW_TRACKING_URI: http://mlflow:5000
     volumes:
       - ${PWD}:${PWD}:ro
       # The recordings and their windows, upload writes it, tasks read it
@@ -32,6 +51,39 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      mlflow:
+        condition: service_healthy
+
+  airflow:
+    image: apache/airflow:3.1.0-python3.10
+    command: standalone
+    ports:
+      - "8080:8080"
+    # The Docker socket belongs to group 1001 in Docker Desktop; the tasks start their containers through it.
+    group_add:
+      - "1001"
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      # Development only
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+      # Passed on to the tasks by dags/annotation_platform.py.
+      HAR_PROJECT_DIR: ${PWD}
+      HAR_DATABASE_URL: mysql+pymysql://har:${MYSQL_PASSWORD:-har}@mysql:3306/annotations
+      HAR_MLFLOW_TRACKING_URI: http://mlflow:5000
+      HAR_RETRAIN_MIN_ANNOTATIONS: ${HAR_RETRAIN_MIN_ANNOTATIONS:-100}
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
 
 volumes:
   mysql-data:
+
+networks:
+  # A fixed name, so the containers of the Airflow tasks can join it.
+  default:
+    name: har-platform

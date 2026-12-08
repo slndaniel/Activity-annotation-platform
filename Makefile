@@ -1,4 +1,4 @@
-.PHONY: install test format format-check preprocess features train mlflow-ui db-up ingest prelabel api up down annotate
+.PHONY: install test format format-check preprocess features train mlflow-ui db-up ingest prelabel api up down annotate retrain
 
 install:
 	pip install -r requirements.txt
@@ -47,3 +47,6 @@ down:
 
 annotate:
 	python -m src.annotator $(ARGS)
+
+retrain:
+	python -m src.retrain

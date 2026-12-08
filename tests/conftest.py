@@ -86,16 +86,18 @@ class FakeModel:
 def api_client(monkeypatch, tmp_path):
     """
     A function that returns a test client of the API with the given champion (None: loading fails), the data
-    directories in tmp_path/data and the SQLite file of the engine fixture (or database_url).
+    directories in tmp_path/data and the SQLite file of the engine fixture (or database_url). Keyword arguments
+    override other settings.
     """
 
-    def make(champion: Champion | None, database_url: str | None = None) -> TestClient:
+    def make(champion: Champion | None, database_url: str | None = None, **overrides) -> TestClient:
         settings = Settings(
             window_s=5,
             raw_data_dir=tmp_path / "data/raw",
             interim_data_dir=tmp_path / "data/interim",
             features_data_dir=tmp_path / "data/features",
             database_url=database_url or f"sqlite:///{tmp_path.as_posix()}/annotations.db",
+            **overrides,
         )
         monkeypatch.setattr(api, "get_settings", lambda: settings)
 
@@ -111,9 +113,15 @@ def api_client(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def client(api_client, engine):
+def fake_champion() -> Champion:
+    """FakeModel as champion version 3."""
+    return Champion(FakeModel(), 3)
+
+
+@pytest.fixture
+def client(api_client, engine, fake_champion):
     """The API with FakeModel as champion version 3 and an empty annotation store."""
-    with api_client(Champion(FakeModel(), 3)) as client:
+    with api_client(fake_champion) as client:
         yield client
 
 

@@ -3,9 +3,9 @@ from datetime import datetime, timedelta
 import numpy as np
 import polars as pl
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
-from src.database import oracle, predictions, windows
+from src.database import annotations, oracle, predictions, windows
 from src.prelabel import Champion
 
 START = datetime(2019, 1, 12)
@@ -145,6 +145,25 @@ def test_upload_of_a_recording_without_windows_gives_422(client, recording_csv):
 
     assert response.status_code == 422
     assert "long enough for one window" in response.json()["detail"]
+
+
+def test_delete_recording_removes_its_rows_and_files(client, uploaded, engine, tmp_path):
+    client.post("/annotations", json={"window_id": 1, "annotator": "a", "decision": "accept", "activity": "sitting"})
+
+    response = client.delete("/recordings/harth/S100")
+
+    assert response.json() == {"subject": "S100", "windows": 4}
+    for table in [windows, predictions, oracle, annotations]:
+        assert _rows(engine, select(func.count()).select_from(table)) == [(0,)]
+    assert not list((tmp_path / "data").rglob("S100.*"))
+
+
+def test_delete_of_a_subject_of_the_split_gives_409(client):
+    assert client.delete("/recordings/harth/S012").status_code == 409
+
+
+def test_delete_of_an_unknown_recording_gives_404(client):
+    assert client.delete("/recordings/harth/S999").status_code == 404
 
 
 def test_next_task_gives_the_least_confident_window_with_its_signals(client, uploaded, engine):

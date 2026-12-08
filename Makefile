@@ -1,10 +1,10 @@
-.PHONY: install test format format-check preprocess features train mlflow-ui db-up ingest prelabel api up down annotate retrain
+.PHONY: install test format format-check preprocess features train mlflow-ui db-up ingest prelabel api up down annotate retrain integration
 
 install:
 	pip install -r requirements.txt
 
 test:
-	coverage run -m pytest
+	coverage run -m pytest tests/unit
 	coverage report
 
 format:
@@ -50,3 +50,8 @@ annotate:
 
 retrain:
 	python -m src.retrain
+
+# Starts the test MySQL, runs the integration tests and always removes the database again, keeping the test result.
+integration:
+	docker compose -f docker-compose.test.yml up -d --wait
+	pytest tests/integration; status=$$?; docker compose -f docker-compose.test.yml down; exit $$status

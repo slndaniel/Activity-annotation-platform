@@ -18,7 +18,7 @@ import polars as pl
 from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field, NaiveDatetime, model_validator
-from sqlalchemy import create_engine, exists, func, insert, select, text
+from sqlalchemy import create_engine, delete, exists, func, insert, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 
 from src.config import get_settings
@@ -33,7 +33,7 @@ from src.constants import (
     SUBJECT_COLUMN,
     TIMESTAMP_COLUMN,
 )
-from src.database import DECISIONS, annotations, get_annotated_windows, predictions, windows
+from src.database import DECISIONS, annotations, get_annotated_windows, oracle, predictions, windows
 from src.features import compute_features, extract_features_to_parquet, get_features_dir
 from src.ingest import METADATA_COLUMNS, read_window_metadata, register_windows
 from src.prelabel import load_champion, predict_probabilities, prelabel_dataset
@@ -183,6 +183,33 @@ def upload_recording(dataset: Dataset, file: UploadFile):
     registered = register_windows(app.state.engine, dataset, metadata)
     predicted = prelabel_dataset(app.state.engine, champion, features_dir, dataset)
     return {"subject": subject, "windows": registered, "predicted": predicted, "model_version": champion.version}
+
+
+@app.delete("/recordings/{dataset}/{subject}")
+def delete_recording(dataset: Dataset, subject: str):
+    """
+    Removes an uploaded recording completely: its windows with their predictions, annotations and oracle labels, in one
+    transaction, and then its files. The subjects of the split cannot be removed: training and evaluation need them.
+    """
+    settings = app.state.settings
+    if subject in load_split(settings.split_file)[dataset].get_sets():
+        raise HTTPException(409, f"{subject} is part of the split of {dataset} and cannot be removed.")
+    is_recording = (windows.c.dataset == dataset) & (windows.c[SUBJECT_COLUMN] == subject)
+    with app.state.engine.begin() as connection:
+        for table in [annotations, predictions, oracle]:
+            connection.execute(
+                delete(table).where(table.c.window_id.in_(select(windows.c.window_id).where(is_recording)))
+            )
+        removed = connection.execute(delete(windows).where(is_recording)).rowcount
+    for path in [
+        settings.raw_data_dir / dataset / f"{subject}.csv",
+        settings.interim_data_dir / dataset / f"{subject}.parquet",
+        get_features_dir(settings.features_data_dir, settings.window_s, dataset) / f"{subject}.parquet",
+    ]:
+        path.unlink(missing_ok=True)
+    if not removed:
+        raise HTTPException(404, f"{subject} of {dataset} is not registered.")
+    return {"subject": subject, "windows": removed}
 
 
 @app.get("/tasks/next")

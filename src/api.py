@@ -6,6 +6,7 @@ decisions with a minimal annotation page, and the health checks that Kubernetes 
 the same prediction online as in the pre-labels.
 """
 
+import asyncio
 import logging
 import random
 import shutil
@@ -43,20 +44,44 @@ from src.split import load_split
 logger = logging.getLogger(__name__)
 
 
+def refresh_champion(app: FastAPI):
+    """
+    Loads the champion when the alias points to another version than the loaded model. The new model is loaded
+    completely before it replaces the old one, and when loading fails the old one stays, so requests always get a
+    whole model.
+    """
+    try:
+        champion = load_champion(app.state.settings.window_s, app.state.champion)
+    except Exception:
+        # Without any model the API still runs, so /health answers, while /ready and /predict report that it is missing.
+        logger.exception("Could not load the champion.")
+        return
+    if champion is not app.state.champion:
+        logger.info(f"Loaded version {champion.version} of the champion.")
+        app.state.champion = champion
+
+
+async def poll_champion(app: FastAPI):
+    """Checks the champion alias every champion_poll_s seconds, so every replica picks up a promotion by itself."""
+    while True:
+        await asyncio.sleep(app.state.settings.champion_poll_s)
+        # Loading a model blocks, so it runs in a thread while the API keeps answering requests.
+        await asyncio.to_thread(refresh_champion, app)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Runs once at startup (before yield) and once at shutdown (after yield)."""
+    logging.basicConfig(level=logging.INFO)
     settings = get_settings()
     mlflow.set_tracking_uri(settings.mlflow_tracking_uri)
     app.state.settings = settings
     app.state.engine = create_engine(settings.database_url, pool_pre_ping=True)
-    try:
-        app.state.champion = load_champion(settings.window_s)
-    except Exception:
-        # The API still starts, so /health answers, but the other endpoints report that there is no model.
-        logger.exception("Could not load the champion.")
-        app.state.champion = None
+    app.state.champion = None
+    refresh_champion(app)
+    polling = asyncio.create_task(poll_champion(app))
     yield
+    polling.cancel()
     app.state.engine.dispose()
 
 

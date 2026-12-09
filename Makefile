@@ -1,4 +1,4 @@
-.PHONY: install test format format-check preprocess features train mlflow-ui db-up ingest prelabel api up down annotate retrain integration
+.PHONY: install test format format-check preprocess features train mlflow-ui db-up ingest prelabel api up down annotate retrain integration kind-up deploy kind-down
 
 install:
 	pip install -r requirements.txt
@@ -55,3 +55,28 @@ retrain:
 integration:
 	docker compose -f docker-compose.test.yml up -d --wait
 	pytest tests/integration; status=$$?; docker compose -f docker-compose.test.yml down; exit $$status
+
+CLUSTER = har-platform
+
+# Creates the kind cluster with the repository mounted in its node, and connects the node to the network of Compose,
+# so the pods reach MySQL and the MLflow server by name. Needs "make up" first.
+kind-up:
+	sed "s#PROJECT_DIR#$(CURDIR)#g" k8s/kind.yaml | kind create cluster --name $(CLUSTER) --config=-
+	docker network connect har-platform $(CLUSTER)-control-plane
+
+# Loads the current image into the cluster and rolls it out to both replicas, one by one. The image goes straight into
+# the containerd of the node: "kind load docker-image" fails with the image store of Docker Desktop, which also lists
+# platforms that are not on disk.
+deploy:
+	docker save --platform linux/amd64 har-platform:latest \
+		| docker exec -i $(CLUSTER)-control-plane ctr --namespace=k8s.io images import --digests --snapshotter=overlayfs -
+	kubectl create secret generic har-platform --dry-run=client -o yaml \
+		--from-literal=HAR_DATABASE_URL=mysql+pymysql://har:$${MYSQL_PASSWORD:-har}@mysql:3306/annotations \
+		| kubectl apply -f -
+	kubectl apply -f k8s/configmap.yaml -f k8s/service.yaml
+	sed "s#PROJECT_DIR#$(CURDIR)#g" k8s/deployment.yaml | kubectl apply -f -
+	kubectl rollout restart deployment/har-api
+	kubectl rollout status deployment/har-api
+
+kind-down:
+	kind delete cluster --name $(CLUSTER)

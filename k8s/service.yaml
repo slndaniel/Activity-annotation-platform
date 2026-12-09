@@ -1,0 +1,14 @@
+# One address for both replicas: the service spreads the requests over the pods that are ready.
+apiVersion: v1
+kind: Service
+metadata:
+  name: har-api
+spec:
+  type: NodePort
+  selector:
+    app: har-api
+  ports:
+    - port: 8000
+      targetPort: 8000
+      # Mapped to localhost:8001 on the host by kind.yaml.
+      nodePort: 30080

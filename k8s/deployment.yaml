@@ -1,0 +1,84 @@
+# The API in Kubernetes: two replicas of the platform image, replaced one by one on an update. "make deploy" fills in
+# PROJECT_DIR.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: har-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: har-api
+  strategy:
+    # A new pod starts first, and an old one only stops once the new one is ready: no downtime during an update.
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: har-api
+    spec:
+      containers:
+        - name: api
+          image: har-platform:latest
+          # The image is loaded into the cluster with "make deploy"; there is no registry to pull it from.
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8000
+          # The settings: HAR_* variables from the ConfigMap and the Secret.
+          envFrom:
+            - configMapRef:
+                name: har-platform
+            - secretRef:
+                name: har-platform
+          # Loading the model at startup takes a while: the other probes wait until /health answers once.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 2
+            failureThreshold: 60
+          # A pod that stops answering is restarted.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 10
+            failureThreshold: 3
+          # A pod without a model or database gets no requests, but is not restarted.
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8000
+            periodSeconds: 5
+          # Kubernetes stops sending requests to a pod at the same moment it tells the pod to stop. Waiting a few seconds
+          # first lets the requests that are still on their way arrive, so a rolling update loses none.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          # About 220 MiB at rest (measured in the pods); the limit leaves room for the features of a large upload.
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              memory: 1536Mi
+          volumeMounts:
+            # The recordings and their windows, shared with Compose: uploads and the signals of the tasks.
+            - name: data
+              mountPath: /app/data
+            # The models of before the MLflow server are files in mlruns/, at their absolute path on the host.
+            - name: project
+              mountPath: PROJECT_DIR
+              readOnly: true
+      volumes:
+        - name: data
+          hostPath:
+            path: PROJECT_DIR/data
+            type: Directory
+        - name: project
+          hostPath:
+            path: PROJECT_DIR
+            type: Directory

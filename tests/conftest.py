@@ -101,7 +101,7 @@ def api_client(monkeypatch, tmp_path):
         )
         monkeypatch.setattr(api, "get_settings", lambda: settings)
 
-        def load_champion(window_s):
+        def load_champion(window_s, current=None):
             if champion is None:
                 raise ValueError("No champion.")
             return champion

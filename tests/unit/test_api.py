@@ -1,3 +1,4 @@
+import time
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -5,6 +6,7 @@ import polars as pl
 import pytest
 from sqlalchemy import func, select, update
 
+from src import api
 from src.database import annotations, oracle, predictions, windows
 from src.prelabel import Champion
 
@@ -54,6 +56,33 @@ def test_endpoints_without_a_model_give_503(api_client):
         assert client.get("/ready").status_code == 503
         assert client.post("/predict", json=_fragment(10)).status_code == 503
         assert client.get("/tasks/next", params={"dataset": "harth"}).status_code == 503
+
+
+def test_the_api_loads_a_promoted_champion_by_itself(api_client, engine, fake_champion, monkeypatch):
+    promoted = Champion(fake_champion.model, 4)
+    with api_client(fake_champion, champion_poll_s=0.01) as client:
+        assert client.get("/ready").json()["model_version"] == 3
+        monkeypatch.setattr(api, "load_champion", lambda window_s, current: promoted)
+        deadline = time.monotonic() + 5
+        while client.get("/ready").json()["model_version"] != 4 and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+        assert client.get("/ready").json()["model_version"] == 4
+
+
+def test_the_api_keeps_its_champion_when_loading_fails(api_client, engine, fake_champion, monkeypatch):
+    attempts = []
+
+    def unreachable_registry(window_s, current):
+        attempts.append(current)
+        raise ConnectionError("MLflow is not reachable.")
+
+    with api_client(fake_champion, champion_poll_s=0.01) as client:
+        monkeypatch.setattr(api, "load_champion", unreachable_registry)
+        time.sleep(0.2)
+
+        assert client.get("/ready").json()["model_version"] == 3
+    assert len(attempts) > 1
 
 
 def test_ready_without_the_database_gives_503(api_client, tmp_path):

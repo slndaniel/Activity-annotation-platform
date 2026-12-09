@@ -47,6 +47,16 @@ def test_load_champion_loads_the_model_the_alias_points_to(registered, feature_w
     assert predicted["predicted"].to_list() == ["running"]
 
 
+def test_load_champion_loads_only_when_the_alias_points_to_another_version(registered):
+    MlflowClient().set_registered_model_alias(MODEL_NAME, CHAMPION_ALIAS, 2)
+    outdated = Champion(model=None, version=1)
+
+    champion = load_champion(window_s=5, current=outdated)
+
+    assert champion.version == 2
+    assert load_champion(window_s=5, current=champion) is champion
+
+
 def test_load_champion_refuses_a_champion_with_another_window_length(registered):
     MlflowClient().set_registered_model_alias(MODEL_NAME, CHAMPION_ALIAS, 1)
 

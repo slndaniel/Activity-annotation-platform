@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     # The API that the simulated annotator uses.
     api_url: str = "http://localhost:8000"
     retrain_min_annotations: int = 100
+    # How often the API checks whether the champion alias moved to another model version.
+    champion_poll_s: float = 60
 
 
 @cache

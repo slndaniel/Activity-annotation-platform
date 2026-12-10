@@ -32,6 +32,8 @@ def platform_task(module: str) -> DockerOperator:
         ],
         mount_tmp_dir=False,
         auto_remove="success",
+        # A low CPU priority: training still uses every idle core, but Airflow, the API and Docker's DNS go first.
+        cpus=0.25,
     )
 
 

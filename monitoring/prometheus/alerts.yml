@@ -1,0 +1,92 @@
+# The alert rules. An alert fires when its expression has results for the whole "for" period, so a short spike does not
+# wake anyone. Firing alerts go to the Alertmanager and show in Grafana.
+groups:
+  - name: serving
+    rules:
+      - alert: ApiDown
+        expr: up{job=~"api|api-kind"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} {{ $labels.pod }} does not answer /metrics."
+
+      - alert: ApiErrors
+        expr: >
+          sum by (job) (rate(har_http_requests_total{status=~"5.."}[5m]))
+          / sum by (job) (rate(har_http_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than 5% of the requests to {{ $labels.job }} fail with a server error."
+
+      - alert: ApiSlow
+        # The upload is left out: it preprocesses a whole recording and takes seconds by design.
+        expr: >
+          histogram_quantile(0.95, sum by (job, le) (
+            rate(har_http_request_duration_seconds_bucket{route=~"/predict|/tasks/next|/annotations"}[5m])
+          )) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "5% of the predictions, tasks or annotations of {{ $labels.job }} take more than 1 s."
+
+      - alert: ChampionMissing
+        expr: har_model_version == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} {{ $labels.pod }} has no model: it cannot predict or give tasks."
+
+      - alert: ChampionVersionsDiffer
+        # Every replica polls the champion alias, so after a promotion they should agree within a minute.
+        expr: count(count_values("version", har_model_version > 0)) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The replicas of the API serve different model versions."
+
+      - alert: ApiMemoryHigh
+        # 80% of the memory limit of a pod in k8s/deployment.yaml (1536 MiB); above the limit the pod is killed.
+        expr: process_resident_memory_bytes{job="api-kind"} > 0.8 * 1536 * 1024 * 1024
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.pod }} uses more than 80% of its memory limit."
+
+  - name: model
+    rules:
+      - alert: LowAcceptanceRate
+        # Uncertainty sampling shows the hardest windows, so an acceptance rate around 50% is normal; below 30% over at
+        # least 20 decisions the suggestions are mostly wrong.
+        expr: >
+          sum by (dataset) (increase(har_annotations_total{decision="accept"}[1h]))
+          / sum by (dataset) (increase(har_annotations_total{decision=~"accept|relabel"}[1h])) < 0.3
+          and sum by (dataset) (increase(har_annotations_total{decision=~"accept|relabel"}[1h])) >= 20
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Annotators accept less than 30% of the suggestions for {{ $labels.dataset }}."
+
+      - alert: PredictionDrift
+        # Measured on the data: other people of the same population (the HARTH pool) give 0.23, so 0.5 is a clear shift.
+        expr: har_prediction_drift_psi > 0.5
+        labels:
+          severity: warning
+        annotations:
+          summary: "The predicted activities of the {{ $labels.dataset }} pool differ strongly from the training data."
+          description: "Population stability index {{ $value | printf \"%.2f\" }}. Annotate this pool first."
+
+      - alert: BatchPipelineLate
+        # The DAG runs every hour and pre-labelling is its last task: two missed runs mean the pipeline is stuck.
+        expr: time() - push_time_seconds{job="prelabel"} > 2 * 3600
+        labels:
+          severity: warning
+        annotations:
+          summary: "The batch pipeline has not finished for more than 2 hours."

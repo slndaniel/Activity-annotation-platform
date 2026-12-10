@@ -73,7 +73,8 @@ deploy:
 	kubectl create secret generic har-platform --dry-run=client -o yaml \
 		--from-literal=HAR_DATABASE_URL=mysql+pymysql://har:$${MYSQL_PASSWORD:-har}@mysql:3306/annotations \
 		| kubectl apply -f -
-	kubectl apply -f k8s/configmap.yaml -f k8s/service.yaml
+	kubectl apply -f k8s/configmap.yaml -f k8s/service.yaml -f k8s/prometheus.yaml
+	kubectl create token prometheus --duration=8760h > monitoring/prometheus/kind-token
 	sed "s#PROJECT_DIR#$(CURDIR)#g" k8s/deployment.yaml | kubectl apply -f -
 	kubectl rollout restart deployment/har-api
 	kubectl rollout status deployment/har-api

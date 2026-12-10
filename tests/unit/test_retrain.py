@@ -84,6 +84,7 @@ def test_retrain_waits_for_enough_new_annotations(platform, engine):
 
     assert outcome is None
     assert len(MlflowClient().search_model_versions(f"name='{MODEL_NAME}'")) == 1
+    assert retrain.METRICS.get_sample_value("har_retrain_new_annotations") == 2
 
 
 def test_retrain_promotes_a_candidate_that_scores_higher(platform, engine):
@@ -98,6 +99,9 @@ def test_retrain_promotes_a_candidate_that_scores_higher(platform, engine):
     assert run.data.params["annotated_windows"] == "2"
     assert run.data.params["window_s"] == "5.0"
     assert (run.data.metrics["score"], run.data.metrics["champion_score"]) == (0.9, 0.8)
+    assert retrain.METRICS.get_sample_value("har_retrain_score", {"model": "candidate", "metric": "score"}) == 0.9
+    assert retrain.METRICS.get_sample_value("har_retrain_score", {"model": "champion", "metric": "score"}) == 0.8
+    assert retrain.METRICS.get_sample_value("har_retrain_new_annotations") == 2
     # The same annotations do not trigger another retraining.
     assert retrain.retrain(engine, platform, SPLIT) is None
 
@@ -128,7 +132,11 @@ def test_main_retrains_with_the_settings(monkeypatch, tmp_path):
     settings = Settings(split_file=split_file, mlflow_tracking_uri=f"sqlite:///{tmp_path.as_posix()}/mlflow.db")
     monkeypatch.setattr(retrain, "get_settings", lambda: settings)
 
-    with mock.patch.object(retrain, "retrain") as retrain_mock:
+    with (
+        mock.patch.object(retrain, "retrain") as retrain_mock,
+        mock.patch.object(retrain, "push_metrics") as push_mock,
+    ):
         retrain.main()
 
     assert retrain_mock.call_args.args[1:] == (settings, {"harth": DatasetSplit(seed=["S012"])})
+    push_mock.assert_called_once_with(None, "retrain", retrain.METRICS)

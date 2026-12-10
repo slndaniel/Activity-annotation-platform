@@ -1,0 +1,113 @@
+{
+  "uid": "har-platform",
+  "title": "Activity annotation platform",
+  "refresh": "30s",
+  "time": {"from": "now-1h", "to": "now"},
+  "panels": [
+    {"type": "row", "title": "Serving", "gridPos": {"x": 0, "y": 0, "w": 24, "h": 1}},
+    {
+      "type": "stat", "title": "API replicas up", "gridPos": {"x": 0, "y": 1, "w": 4, "h": 4},
+      "targets": [{"expr": "sum by (job) (up{job=~\"api|api-kind\"})", "legendFormat": "{{job}}"}]
+    },
+    {
+      "type": "stat", "title": "Champion version per replica", "gridPos": {"x": 4, "y": 1, "w": 5, "h": 4},
+      "targets": [{"expr": "har_model_version", "legendFormat": "{{job}} {{pod}}"}]
+    },
+    {
+      "type": "timeseries", "title": "Requests per second", "gridPos": {"x": 9, "y": 1, "w": 8, "h": 8},
+      "targets": [{
+        "expr": "sum by (route) (rate(har_http_requests_total{route!~\"/health|/ready|/metrics\"}[5m]))",
+        "legendFormat": "{{route}}"
+      }]
+    },
+    {
+      "type": "timeseries", "title": "Latency, 95th percentile", "gridPos": {"x": 17, "y": 1, "w": 7, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "s"}},
+      "targets": [{
+        "expr": "histogram_quantile(0.95, sum by (route, le) (rate(har_http_request_duration_seconds_bucket{route!~\"/health|/ready|/metrics\"}[5m])))",
+        "legendFormat": "{{route}}"
+      }]
+    },
+    {
+      "type": "stat", "title": "Server errors, last 5 min", "gridPos": {"x": 0, "y": 5, "w": 4, "h": 4},
+      "fieldConfig": {"defaults": {"unit": "percentunit"}},
+      "targets": [{
+        "expr": "sum(rate(har_http_requests_total{status=~\"5..\"}[5m]) or vector(0)) / sum(rate(har_http_requests_total[5m]))"
+      }]
+    },
+    {
+      "type": "timeseries", "title": "Memory per replica", "gridPos": {"x": 4, "y": 5, "w": 5, "h": 4},
+      "fieldConfig": {"defaults": {"unit": "bytes"}},
+      "targets": [{"expr": "process_resident_memory_bytes{job=~\"api|api-kind\"}", "legendFormat": "{{job}} {{pod}}"}]
+    },
+
+    {"type": "row", "title": "Annotation", "gridPos": {"x": 0, "y": 9, "w": 24, "h": 1}},
+    {
+      "type": "timeseries", "title": "Decisions per hour", "gridPos": {"x": 0, "y": 10, "w": 8, "h": 8},
+      "targets": [{
+        "expr": "sum by (dataset, decision) (increase(har_annotations_total[1h]))",
+        "legendFormat": "{{dataset}} {{decision}}"
+      }]
+    },
+    {
+      "type": "timeseries", "title": "Acceptance rate, last hour", "gridPos": {"x": 8, "y": 10, "w": 8, "h": 8},
+      "description": "The share of the judged windows (accept or relabel) where the annotator agreed with the suggestion. With uncertainty sampling these are the hardest windows, so it is lower than the accuracy.",
+      "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1}},
+      "targets": [{
+        "expr": "sum by (dataset) (increase(har_annotations_total{decision=\"accept\"}[1h])) / sum by (dataset) (increase(har_annotations_total{decision=~\"accept|relabel\"}[1h]))",
+        "legendFormat": "{{dataset}}"
+      }]
+    },
+    {
+      "type": "stat", "title": "Pool windows left", "gridPos": {"x": 16, "y": 10, "w": 4, "h": 4},
+      "options": {"colorMode": "none"},
+      "targets": [{"expr": "har_pool_windows_left", "legendFormat": "{{dataset}}"}]
+    },
+    {
+      "type": "stat", "title": "New annotations (retrains at 100)", "gridPos": {"x": 20, "y": 10, "w": 4, "h": 4},
+      "options": {"colorMode": "none"},
+      "targets": [{"expr": "har_retrain_new_annotations"}]
+    },
+    {
+      "type": "stat", "title": "Last batch run", "gridPos": {"x": 16, "y": 14, "w": 8, "h": 4},
+      "fieldConfig": {"defaults": {
+        "unit": "s", "decimals": 0,
+        "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 7200}]}
+      }},
+      "targets": [{"expr": "time() - push_time_seconds", "legendFormat": "{{job}} ago"}]
+    },
+
+    {"type": "row", "title": "Model", "gridPos": {"x": 0, "y": 18, "w": 24, "h": 1}},
+    {
+      "type": "bargauge", "title": "Latest retraining: candidate against champion", "gridPos": {"x": 0, "y": 19, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"min": 0, "max": 1, "decimals": 3}},
+      "options": {"orientation": "horizontal"},
+      "targets": [{"expr": "har_retrain_score", "legendFormat": "{{metric}} {{model}}"}]
+    },
+    {
+      "type": "timeseries", "title": "Prediction drift of the pools (PSI against the seed)", "gridPos": {"x": 8, "y": 19, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {
+        "custom": {"thresholdsStyle": {"mode": "line"}},
+        "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 0.5}]}
+      }},
+      "targets": [{"expr": "har_prediction_drift_psi", "legendFormat": "{{dataset}}"}]
+    },
+    {
+      "type": "timeseries", "title": "Mean confidence on the pools", "gridPos": {"x": 16, "y": 19, "w": 8, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "percentunit"}},
+      "targets": [{"expr": "har_pool_confidence_mean", "legendFormat": "{{dataset}}"}]
+    },
+    {
+      "type": "timeseries", "title": "Activities predicted by /predict", "gridPos": {"x": 0, "y": 27, "w": 12, "h": 8},
+      "targets": [{
+        "expr": "sum by (activity) (rate(har_predicted_windows_total[5m]))",
+        "legendFormat": "{{activity}}"
+      }]
+    },
+    {
+      "type": "table", "title": "Firing alerts", "gridPos": {"x": 12, "y": 27, "w": 12, "h": 8},
+      "targets": [{"expr": "ALERTS{alertstate=\"firing\"}", "format": "table", "instant": true}],
+      "transformations": [{"id": "organize", "options": {"excludeByName": {"Time": true, "Value": true, "__name__": true, "alertstate": true}}}]
+    }
+  ]
+}

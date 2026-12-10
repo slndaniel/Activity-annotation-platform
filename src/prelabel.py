@@ -12,15 +12,31 @@ import mlflow
 import numpy as np
 import polars as pl
 from mlflow import MlflowClient
-from sqlalchemy import Engine, create_engine, insert, select
+from prometheus_client import CollectorRegistry, Gauge
+from sqlalchemy import Engine, create_engine, exists, insert, select
 from xgboost import XGBClassifier
 
 from src.config import get_settings
 from src.constants import ACTIVITIES, CHAMPION_ALIAS, DATASETS, MODEL_NAME, START_COLUMN, SUBJECT_COLUMN
-from src.database import get_window_ids, predictions
+from src.database import annotations, get_window_ids, predictions, windows
 from src.features import get_feature_columns, get_features_dir
+from src.monitoring import population_stability_index, push_metrics
 
 logger = logging.getLogger(__name__)
+METRICS = CollectorRegistry()
+WINDOWS_LEFT = Gauge("har_pool_windows_left", "Pool windows that nobody annotated yet.", ["dataset"], registry=METRICS)
+CONFIDENCE = Gauge(
+    "har_pool_confidence_mean",
+    "Mean confidence of the champion on the pool windows left.",
+    ["dataset"],
+    registry=METRICS,
+)
+DRIFT = Gauge(
+    "har_prediction_drift_psi",
+    "Population stability index of the activities that the champion predicts on the windows left, against the seed.",
+    ["dataset"],
+    registry=METRICS,
+)
 
 
 @dataclass(frozen=True)
@@ -84,6 +100,31 @@ def prelabel_dataset(engine: Engine, champion: Champion, features_dir: Path, dat
     return rows.height
 
 
+def measure_pools(engine: Engine, version: int):
+    """
+    Sets the metrics of the pool windows left to annotate of every dataset, from the predictions of the model version:
+    their number, their mean confidence, and the drift of their predicted activities away from those on the seed windows
+    of HARTH, the population that the first champion was trained on. Annotated windows are left out: the model may have
+    been trained on them, which would make it look more confident than it is on the rest.
+    """
+    is_annotated = exists().where(annotations.c.window_id == windows.c.window_id)
+    query = (
+        select(windows.c.dataset, windows.c.split, predictions.c.predicted, predictions.c.confidence, is_annotated)
+        .join(predictions, predictions.c.window_id == windows.c.window_id)
+        .where(predictions.c.model_version == version)
+    )
+    with engine.connect() as connection:
+        schema = ["dataset", "split", "predicted", "confidence", "annotated"]
+        rows = pl.DataFrame(connection.execute(query).all(), schema=schema, orient="row")
+    seed = rows.filter(pl.col("dataset") == "harth", pl.col("split") == "seed")["predicted"]
+    for dataset in DATASETS:
+        pool = rows.filter(pl.col("dataset") == dataset, pl.col("split") == "pool", ~pl.col("annotated"))
+        if not pool.is_empty():
+            WINDOWS_LEFT.labels(dataset).set(pool.height)
+            CONFIDENCE.labels(dataset).set(pool["confidence"].mean())
+            DRIFT.labels(dataset).set(population_stability_index(seed, pool["predicted"]))
+
+
 def main():
     logging.basicConfig(level=logging.INFO)
     settings = get_settings()
@@ -94,6 +135,9 @@ def main():
         features_dir = get_features_dir(settings.features_data_dir, settings.window_s, dataset)
         count = prelabel_dataset(engine, champion, features_dir, dataset)
         logger.info(f"Stored {count} predictions of model version {champion.version} for {dataset}.")
+
+    measure_pools(engine, champion.version)
+    push_metrics(settings.pushgateway_url, "prelabel", METRICS)
 
 
 if __name__ == "__main__":

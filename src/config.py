@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     retrain_min_annotations: int = 100
     # How often the API checks whether the champion alias moved to another model version.
     champion_poll_s: float = 60
+    # Where the batch jobs push their metrics for Prometheus.
+    pushgateway_url: str | None = None
 
 
 @cache

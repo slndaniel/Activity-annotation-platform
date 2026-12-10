@@ -45,6 +45,8 @@ spec:
               path: /health
               port: 8000
             periodSeconds: 10
+            # Loading a new champion keeps the CPU busy for a few seconds; that is not a hang.
+            timeoutSeconds: 5
             failureThreshold: 3
           # A pod without a model or database gets no requests, but is not restarted.
           readinessProbe:

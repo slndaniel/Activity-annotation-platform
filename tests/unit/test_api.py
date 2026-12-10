@@ -1,9 +1,11 @@
 import time
 from datetime import datetime, timedelta
+from unittest import mock
 
 import numpy as np
 import polars as pl
 import pytest
+from prometheus_client import REGISTRY
 from sqlalchemy import func, select, update
 
 from src import api
@@ -98,6 +100,44 @@ def test_endpoints_without_the_database_give_503(api_client, tmp_path):
         response = client.get("/tasks/next", params={"dataset": "harth"})
 
     assert (response.status_code, response.json()) == (503, {"detail": "The database is not reachable."})
+
+
+def _metric(name: str, **labels) -> float:
+    """The current value of a metric of the API, 0 when it has not been counted yet."""
+    return REGISTRY.get_sample_value(name, labels) or 0.0
+
+
+def test_metrics_count_every_request_by_route_and_status(client, monkeypatch):
+    labels = {"method": "DELETE", "route": "/recordings/{dataset}/{subject}"}
+    not_found = _metric("har_http_requests_total", status="404", **labels)
+    crashed = _metric("har_http_requests_total", status="500", **labels)
+
+    client.delete("/recordings/harth/S999")
+    monkeypatch.setattr(api, "load_split", mock.Mock(side_effect=RuntimeError("A bug.")))
+    with pytest.raises(RuntimeError):
+        client.delete("/recordings/harth/S999")
+
+    assert _metric("har_http_requests_total", status="404", **labels) == not_found + 1
+    assert _metric("har_http_requests_total", status="500", **labels) == crashed + 1
+    metrics = client.get("/metrics")
+    assert metrics.headers["content-type"].startswith("text/plain")
+    assert 'har_http_request_duration_seconds_count{route="/recordings/{dataset}/{subject}"}' in metrics.text
+    assert "har_model_version 3.0" in metrics.text
+
+
+def test_metrics_count_the_predicted_activities_and_the_decisions(client, uploaded):
+    sitting = _metric("har_predicted_windows_total", activity="sitting")
+    confident = _metric("har_prediction_confidence_bucket", le="0.9")
+    accepted = _metric("har_annotations_total", dataset="harth", decision="accept")
+    annotation = {"window_id": 1, "annotator": "a", "decision": "accept", "activity": "sitting"}
+
+    client.post("/predict", json=_fragment(12))
+    client.post("/annotations", json=annotation)
+    client.post("/annotations", json=annotation)  # 409: not counted
+
+    assert _metric("har_predicted_windows_total", activity="sitting") == sitting + 2
+    assert _metric("har_prediction_confidence_bucket", le="0.9") == confident + 2
+    assert _metric("har_annotations_total", dataset="harth", decision="accept") == accepted + 1
 
 
 def test_predict_gives_every_window_away_from_the_edges(client):

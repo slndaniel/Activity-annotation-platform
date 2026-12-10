@@ -5,14 +5,15 @@ import mlflow
 import polars as pl
 import pytest
 from mlflow import MlflowClient
-from sqlalchemy import select
+from sqlalchemy import insert, select
 
 from src import prelabel
 from src.config import Settings
 from src.constants import ACTIVITIES, CHAMPION_ALIAS, MODEL_NAME
-from src.database import predictions
+from src.database import annotations, predictions
 from src.ingest import read_window_metadata, register_windows
-from src.prelabel import Champion, load_champion, predict_probabilities, prelabel_dataset
+from src.monitoring import population_stability_index
+from src.prelabel import Champion, load_champion, measure_pools, predict_probabilities, prelabel_dataset
 from src.split import DatasetSplit
 from src.training import train_model
 
@@ -98,6 +99,29 @@ def test_prelabel_dataset_predicts_each_window_once_per_model_version(engine, tm
     assert _stored_predictions(engine).height == 4
 
 
+def test_measure_pools_sets_the_metrics_of_the_pool_of_every_dataset(engine, tmp_path, write_features, model):
+    write_features(tmp_path, "S006", ["lying", "cycling", None])
+    write_features(tmp_path, "S012", ["walking", "sitting"])
+    register_windows(engine, "harth", read_window_metadata(tmp_path, DatasetSplit(seed=["S012"], pool=["S006"])))
+    prelabel_dataset(engine, Champion(model, 1), tmp_path, "harth")
+    with engine.begin() as connection:
+        connection.execute(insert(annotations), {"window_id": 1, "annotator": "a", "decision": "cant_tell"})
+
+    measure_pools(engine, version=1)
+
+    pool = _stored_predictions(engine).filter(pl.col("window_id").is_between(2, 3))
+    expected_drift = population_stability_index(pl.Series(["walking", "sitting"]), pool["predicted"])
+    assert prelabel.METRICS.get_sample_value("har_pool_windows_left", {"dataset": "harth"}) == 2
+    assert prelabel.METRICS.get_sample_value("har_pool_confidence_mean", {"dataset": "harth"}) == pytest.approx(
+        pool["confidence"].mean()
+    )
+    assert prelabel.METRICS.get_sample_value("har_prediction_drift_psi", {"dataset": "harth"}) == pytest.approx(
+        expected_drift
+    )
+    # HAR70+ has no windows: no metrics rather than misleading zeros.
+    assert prelabel.METRICS.get_sample_value("har_pool_windows_left", {"dataset": "har70plus"}) is None
+
+
 def test_main_prelabels_every_dataset_with_the_champion(monkeypatch, tmp_path, model):
     settings = Settings(
         features_data_dir=Path("features"),
@@ -111,6 +135,8 @@ def test_main_prelabels_every_dataset_with_the_champion(monkeypatch, tmp_path, m
     with (
         mock.patch.object(prelabel, "load_champion", return_value=champion),
         mock.patch.object(prelabel, "prelabel_dataset", return_value=0) as prelabel_mock,
+        mock.patch.object(prelabel, "measure_pools") as measure_mock,
+        mock.patch.object(prelabel, "push_metrics") as push_mock,
     ):
         prelabel.main()
 
@@ -118,3 +144,5 @@ def test_main_prelabels_every_dataset_with_the_champion(monkeypatch, tmp_path, m
         (champion, Path("features/window_5s/harth"), "harth"),
         (champion, Path("features/window_5s/har70plus"), "har70plus"),
     ]
+    assert measure_mock.call_args.args[1] == 3
+    push_mock.assert_called_once_with(None, "prelabel", prelabel.METRICS)

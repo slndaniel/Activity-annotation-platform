@@ -1,0 +1,59 @@
+# What Prometheus scrapes, every 15 s: the API in Compose, every API pod in kind, and the Pushgateway with the metrics
+# of the batch jobs. The alert rules are in alerts.yml; firing alerts go to the Alertmanager.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [alertmanager:9093]
+
+scrape_configs:
+  # The API of Compose (development).
+  - job_name: api
+    static_configs:
+      - targets: [api:8000]
+
+  # The API pods in kind (acceptance). Their addresses only exist inside the cluster, and pods come and go, so
+  # Prometheus asks the API server of the cluster which pods there are and scrapes each one through it. The token of
+  # the prometheus service account (k8s/prometheus.yaml) is written here by "make deploy".
+  - job_name: api-kind
+    kubernetes_sd_configs:
+      - role: pod
+        api_server: https://har-platform-control-plane:6443
+        namespaces:
+          names: [default]
+        authorization:
+          credentials_file: /etc/prometheus/kind-token
+        # The cluster signs its own certificate; acceptable for a local cluster, not for production.
+        tls_config:
+          insecure_skip_verify: true
+    scheme: https
+    authorization:
+      credentials_file: /etc/prometheus/kind-token
+    tls_config:
+      insecure_skip_verify: true
+    relabel_configs:
+      # Only the pods of the API, with their name as the pod label.
+      - source_labels: [__meta_kubernetes_pod_label_app]
+        regex: har-api
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      # Scrape https://<API server>/api/v1/namespaces/default/pods/<pod>:8000/proxy/metrics.
+      - target_label: __address__
+        replacement: har-platform-control-plane:6443
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: __metrics_path__
+        replacement: /api/v1/namespaces/default/pods/${1}:8000/proxy/metrics
+
+  # The metrics that the batch jobs pushed. honor_labels keeps their job label (prelabel, retrain) instead of
+  # replacing it by "pushgateway".
+  - job_name: pushgateway
+    honor_labels: true
+    static_configs:
+      - targets: [pushgateway:9091]

@@ -1,4 +1,4 @@
-# The services of the platform. For now the annotation store and the API; MLflow, Airflow and monitoring follow.
+# The services of the platform: the annotation store, MLflow, the API, Airflow and the monitoring.
 services:
   mysql:
     image: mysql:8.4
@@ -71,6 +71,7 @@ services:
       HAR_DATABASE_URL: mysql+pymysql://har:${MYSQL_PASSWORD:-har}@mysql:3306/annotations
       HAR_MLFLOW_TRACKING_URI: http://mlflow:5000
       HAR_RETRAIN_MIN_ANNOTATIONS: ${HAR_RETRAIN_MIN_ANNOTATIONS:-100}
+      HAR_PUSHGATEWAY_URL: pushgateway:9091
     volumes:
       - ./dags:/opt/airflow/dags
       - /var/run/docker.sock:/var/run/docker.sock
@@ -79,6 +80,38 @@ services:
         condition: service_healthy
       mlflow:
         condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+
+  # Keeps the metrics that the batch jobs push until Prometheus scrapes them.
+  pushgateway:
+    image: prom/pushgateway:v1.11.1
+    ports:
+      - "9091:9091"
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    ports:
+      - "3000:3000"
+    environment:
+      # Everyone can look at the dashboard without logging in; changing it needs admin/admin.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/platform.json
+    volumes:
+      - ./monitoring/grafana:/etc/grafana/provisioning:ro
+
 
 volumes:
   mysql-data:

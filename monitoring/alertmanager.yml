@@ -1,0 +1,9 @@
+# Where the alerts of Prometheus go. Locally they are only shown, at localhost:9093 and in Grafana; production would
+# add a receiver that sends them, by email or to Slack.
+route:
+  receiver: default
+  # One notification per alert name, repeated every 4 hours while it fires.
+  group_by: [alertname]
+  repeat_interval: 4h
+receivers:
+  - name: default

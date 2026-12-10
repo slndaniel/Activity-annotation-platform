@@ -12,6 +12,7 @@ import mlflow
 import numpy as np
 import polars as pl
 from mlflow import MlflowClient
+from prometheus_client import CollectorRegistry, Gauge
 from sqlalchemy import Engine, create_engine
 from xgboost import XGBClassifier
 
@@ -27,6 +28,7 @@ from src.constants import (
 )
 from src.database import get_annotated_windows
 from src.features import get_feature_columns, get_features_dir
+from src.monitoring import push_metrics
 from src.prelabel import load_champion
 from src.split import DatasetSplit, load_split
 from src.training import MODEL_PARAMS, evaluate, load_windows, predict, train_model
@@ -34,6 +36,18 @@ from src.training import MODEL_PARAMS, evaluate, load_windows, predict, train_mo
 logger = logging.getLogger(__name__)
 
 EXPERIMENT = "retrain"
+METRICS = CollectorRegistry()
+NEW_ANNOTATIONS = Gauge(
+    "har_retrain_new_annotations",
+    "Annotated windows that no retraining had used at the latest check.",
+    registry=METRICS,
+)
+SCORES = Gauge(
+    "har_retrain_score",
+    "Scores of the latest candidate and of the champion then.",
+    ["model", "metric"],
+    registry=METRICS,
+)
 
 
 def load_annotated_windows(engine: Engine, features_data_dir: Path, window_s: float) -> pl.DataFrame:
@@ -79,6 +93,7 @@ def retrain(engine: Engine, settings: Settings, split: dict[str, DatasetSplit]) 
 
     annotated = load_annotated_windows(engine, settings.features_data_dir, settings.window_s)
     new = annotated.height - get_trained_count(client)
+    NEW_ANNOTATIONS.set(new)
     if new < settings.retrain_min_annotations:
         logger.info(f"{new} new annotated windows, retraining waits for {settings.retrain_min_annotations}.")
         return None
@@ -93,6 +108,9 @@ def retrain(engine: Engine, settings: Settings, split: dict[str, DatasetSplit]) 
     }
     candidate_scores, champion_scores = score(candidate, test_sets), score(champion.model, test_sets)
     promoted = candidate_scores["score"] > champion_scores["score"]
+    for name, value in candidate_scores.items():
+        SCORES.labels("candidate", name).set(value)
+        SCORES.labels("champion", name).set(champion_scores[name])
 
     mlflow.set_experiment(EXPERIMENT)
     with mlflow.start_run():
@@ -120,6 +138,7 @@ def main():
     settings = get_settings()
     mlflow.set_tracking_uri(settings.mlflow_tracking_uri)
     retrain(create_engine(settings.database_url), settings, load_split(settings.split_file))
+    push_metrics(settings.pushgateway_url, "retrain", METRICS)
 
 
 if __name__ == "__main__":

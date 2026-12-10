@@ -10,6 +10,7 @@ import asyncio
 import logging
 import random
 import shutil
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
@@ -18,6 +19,7 @@ import mlflow
 import polars as pl
 from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 from pydantic import BaseModel, Field, NaiveDatetime, model_validator
 from sqlalchemy import create_engine, delete, exists, func, insert, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
@@ -42,6 +44,15 @@ from src.preprocessing import preprocess, preprocess_recording_to_parquet
 from src.split import load_split
 
 logger = logging.getLogger(__name__)
+# The metrics of this replica, which Prometheus scrapes from /metrics.
+REQUESTS = Counter("har_http_requests", "HTTP requests by route and status code.", ["method", "route", "status"])
+LATENCY = Histogram("har_http_request_duration_seconds", "Time to answer an HTTP request.", ["route"])
+MODEL_VERSION = Gauge("har_model_version", "Version of the champion that this replica serves, 0 before it has one.")
+PREDICTED = Counter("har_predicted_windows", "Windows predicted by /predict, by predicted activity.", ["activity"])
+CONFIDENCE = Histogram(
+    "har_prediction_confidence", "Confidence of the windows predicted by /predict.", buckets=[0.5, 0.7, 0.8, 0.9, 0.95]
+)
+DECISIONS_MADE = Counter("har_annotations", "Decisions of the annotators.", ["dataset", "decision"])
 
 
 def refresh_champion(app: FastAPI):
@@ -59,6 +70,7 @@ def refresh_champion(app: FastAPI):
     if champion is not app.state.champion:
         logger.info(f"Loaded version {champion.version} of the champion.")
         app.state.champion = champion
+        MODEL_VERSION.set(champion.version)
 
 
 async def poll_champion(app: FastAPI):
@@ -125,6 +137,24 @@ class Annotation(BaseModel):
         return self
 
 
+@app.middleware("http")
+async def measure(request, call_next):
+    """
+    Counts every request and its duration, by route: the path template (/recordings/{dataset}) instead of the path,
+    so the number of label values stays small. A request that crashes counts as a 500.
+    """
+    start, status = time.perf_counter(), 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        route = request.scope.get("route")
+        path = route.path if route else "unknown"
+        REQUESTS.labels(request.method, path, status).inc()
+        LATENCY.labels(path).observe(time.perf_counter() - start)
+
+
 @app.exception_handler(OperationalError)
 def database_unreachable(request, error):
     """Every endpoint that cannot reach the database answers 503 (try again later) instead of crashing with a 500."""
@@ -154,6 +184,12 @@ def ready():
     return {"status": "ready", "model_version": champion.version}
 
 
+@app.get("/metrics")
+def metrics():
+    """The metrics of this replica, for Prometheus."""
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
 @app.post("/predict")
 def predict(fragment: Fragment):
     """
@@ -171,6 +207,9 @@ def predict(fragment: Fragment):
     if features.is_empty():
         raise HTTPException(422, f"The fragment needs at least {window_s + 2 * FILTER_MARGIN_S:g} s without gaps.")
     predicted = features.select(START_COLUMN, END_COLUMN).hstack(predict_probabilities(champion.model, features))
+    for activity, confidence in predicted.select("predicted", "confidence").iter_rows():
+        PREDICTED.labels(activity).inc()
+        CONFIDENCE.observe(confidence)
     return {"model_version": champion.version, "windows": predicted.to_dicts()}
 
 
@@ -288,8 +327,12 @@ def annotate(annotation: Annotation):
     try:
         with app.state.engine.begin() as connection:
             result = connection.execute(insert(annotations), annotation.model_dump())
+            query = select(windows.c.dataset).where(windows.c.window_id == annotation.window_id)
+            dataset = connection.execute(query).scalar_one()
     except IntegrityError:
         raise HTTPException(409, "The window does not exist, or the annotator already annotated it.") from None
+    DECISIONS_MADE.labels(dataset, annotation.decision).inc()
+    return {"annotation_id": result.inserted_primary_key[0]}
     return {"annotation_id": result.inserted_primary_key[0]}
 
 

@@ -229,3 +229,6 @@ data/
 mlflow.db
 mlruns/
 mlartifacts/
+
+# The token of Prometheus for the kind cluster, written by make deploy
+monitoring/prometheus/kind-token

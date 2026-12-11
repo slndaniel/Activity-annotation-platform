@@ -1,4 +1,4 @@
-.PHONY: install test format format-check preprocess features train mlflow-ui db-up ingest prelabel api up down annotate retrain integration kind-up deploy kind-down
+.PHONY: install test format format-check preprocess features train mlflow-ui db-up ingest prelabel api up down annotate retrain integration kind-up deploy kind-down learning-curve
 
 install:
 	pip install -r requirements.txt
@@ -50,6 +50,10 @@ annotate:
 
 retrain:
 	python -m src.retrain
+
+# e.g. make learning-curve ARGS="--noise 0.1". Results in MLflow and reports/.
+learning-curve:
+	python -m src.learning_curve $(ARGS)
 
 # Starts the test MySQL, runs the integration tests and always removes the database again, keeping the test result.
 integration:

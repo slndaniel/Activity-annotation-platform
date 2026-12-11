@@ -31,6 +31,7 @@ def tracking_dir(tmp_path, monkeypatch):
     """A new MLflow database in tmp_path. MLflow writes the artifacts (models, files) in the working directory."""
     monkeypatch.chdir(tmp_path)
     mlflow.set_tracking_uri(f"sqlite:///{tmp_path.as_posix()}/mlflow.db")
+    mlflow.set_experiment("Default")
     return tmp_path
 
 

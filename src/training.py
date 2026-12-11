@@ -86,7 +86,9 @@ def evaluate(predictions: pl.DataFrame) -> dict[str, float]:
     predicted = predictions[PREDICTED_COLUMN].to_physical().to_numpy()
     per_activity = f1_score(true, predicted, labels=range(len(ACTIVITIES)), average=None, zero_division=0)
     return {
-        "macro_f1": float(f1_score(true, predicted, average="macro")),
+        # Only over the activities that occur. HAR70+ has no running or cycling: one window wrongly predicted as cycling
+        # would otherwise add an F1 score of 0 for cycling and lower the macro F1 score by a sixth.
+        "macro_f1": float(f1_score(true, predicted, labels=np.unique(true), average="macro")),
         "accuracy": float(accuracy_score(true, predicted)),
         **{f"f1_{activity}": float(score) for activity, score in zip(ACTIVITIES, per_activity, strict=True)},
     }

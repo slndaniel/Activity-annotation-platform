@@ -109,6 +109,17 @@ def test_evaluate_computes_the_f1_score_of_every_activity_and_their_average():
     assert metrics["accuracy"] == pytest.approx(3 / 4)
 
 
+def test_evaluate_averages_only_over_the_activities_that_occur():
+    # No cycling in the true activities (as in HAR70+), but one window is wrongly predicted as cycling.
+    predictions = _predictions(["walking", "walking", "sitting"], ["walking", "cycling", "sitting"])
+
+    metrics = evaluate(predictions)
+
+    # walking: precision 1/1, recall 1/2, F1 2/3. sitting: F1 1. Cycling (F1 0) does not count in the average.
+    assert metrics["f1_cycling"] == 0.0
+    assert metrics["macro_f1"] == pytest.approx((2 / 3 + 1) / 2)
+
+
 def test_get_confusion_matrix_counts_true_against_predicted_activities():
     predictions = _predictions(["walking", "walking", "sitting"], ["walking", "sitting", "sitting"])
 

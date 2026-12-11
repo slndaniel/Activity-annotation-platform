@@ -169,7 +169,7 @@ def get_champion():
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "env": app.state.settings.env}
 
 
 @app.get("/ready")

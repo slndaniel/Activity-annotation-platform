@@ -29,5 +29,15 @@ def test_settings_reject_unknown_environment(monkeypatch):
         Settings()
 
 
+def test_production_refuses_the_development_database_password(monkeypatch):
+    monkeypatch.setenv("HAR_ENV", "prod")
+
+    with pytest.raises(ValidationError, match="own database password"):
+        Settings()
+
+    monkeypatch.setenv("HAR_DATABASE_URL", "mysql+pymysql://har:secret@db:3306/annotations")
+    assert Settings().env == "prod"
+
+
 def test_get_settings_returns_one_shared_instance():
     assert get_settings() is get_settings()

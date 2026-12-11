@@ -43,7 +43,7 @@ def _rows(engine, query) -> list[tuple]:
 
 def test_health_answers_without_a_model(api_client):
     with api_client(None) as client:
-        assert client.get("/health").json() == {"status": "ok"}
+        assert client.get("/health").json() == {"status": "ok", "env": "dev"}
 
 
 def test_ready_with_the_model_and_the_database(client):

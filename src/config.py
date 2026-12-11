@@ -4,6 +4,7 @@ from functools import cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,6 +30,13 @@ class Settings(BaseSettings):
     champion_poll_s: float = 60
     # Where the batch jobs push their metrics for Prometheus.
     pushgateway_url: str | None = None
+
+    @model_validator(mode="after")
+    def check_production(self):
+        """Production must not run with the development password of the annotation store."""
+        if self.env == "prod" and "har:har@" in self.database_url:
+            raise ValueError("Production needs its own database password in HAR_DATABASE_URL.")
+        return self
 
 
 @cache

@@ -59,9 +59,10 @@ services:
     command: standalone
     ports:
       - "8080:8080"
-    # The Docker socket belongs to group 1001 in Docker Desktop; the tasks start their containers through it.
+    # The tasks start their containers through the Docker socket, which belongs to group 1001 in Docker Desktop.
+    # Elsewhere: DOCKER_GID=$(stat -c %g /var/run/docker.sock) make up
     group_add:
-      - "1001"
+      - "${DOCKER_GID:-1001}"
     environment:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       # Development only
@@ -99,7 +100,8 @@ services:
     ports:
       - "9093:9093"
     volumes:
-      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      # A folder, not a single file: a mounted file breaks in Docker Desktop after WSL restarts.
+      - ./monitoring/alertmanager:/etc/alertmanager:ro
 
   grafana:
     image: grafana/grafana:12.1.0

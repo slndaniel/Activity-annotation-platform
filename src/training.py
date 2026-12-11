@@ -7,6 +7,7 @@ Trains the activity classifier on the seed subjects of HARTH in two stages.
    registered in MLflow as the champion.
 """
 
+import argparse
 import logging
 import os
 from concurrent.futures import ProcessPoolExecutor
@@ -199,15 +200,25 @@ def train_final_model(
 def main():
     logging.basicConfig(level=logging.INFO)
     settings = get_settings()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--min-purity",
+        type=float,
+        help="skip the window experiment: train on windows of HAR_WINDOW_S seconds with this purity threshold",
+    )
+    args = parser.parse_args()
+    settings = get_settings()
     mlflow.set_tracking_uri(settings.mlflow_tracking_uri)
     split = load_split(settings.split_file)
-    best = run_window_experiment(
-        settings.features_data_dir, split["harth"].seed, settings.n_estimators, settings.num_workers
-    )
-    logger.info(f"Best: {best['window_s']} s windows, purity >= {best['min_purity']}, macro F1 {best['macro_f1']:.3f}")
-    version = train_final_model(
-        settings.features_data_dir, split, best["window_s"], best["min_purity"], settings.n_estimators
-    )
+    if args.min_purity is None:
+        best = run_window_experiment(
+            settings.features_data_dir, split["harth"].seed, settings.n_estimators, settings.num_workers
+        )
+        logger.info(f"Best: {best['window_s']} s windows, purity >= {best['min_purity']}, F1 {best['macro_f1']:.3f}")
+        window_s, min_purity = best["window_s"], best["min_purity"]
+    else:
+        window_s, min_purity = settings.window_s, args.min_purity
+    version = train_final_model(settings.features_data_dir, split, window_s, min_purity, settings.n_estimators)
     logger.info(f"Registered version {version} of {MODEL_NAME} as {CHAMPION_ALIAS}.")
 
 

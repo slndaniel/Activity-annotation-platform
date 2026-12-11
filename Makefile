@@ -1,4 +1,4 @@
-.PHONY: install test format format-check preprocess features train mlflow-ui db-up ingest prelabel api up down annotate retrain integration kind-up deploy kind-down learning-curve
+.PHONY: install test format format-check preprocess features train mlflow-ui db-up ingest prelabel api up down annotate retrain integration kind-up deploy kind-down learning-curve data train-fast
 
 install:
 	pip install -r requirements.txt
@@ -15,14 +15,25 @@ format-check:
 	ruff format --check .
 	ruff check .
 
+# Downloads the datasets and turns them into feature files: the input of training and of the platform (~5 min).
+data:
+	bash scripts/download_data.sh
+	python -m src.preprocessing
+	python -m src.features
+
 preprocess:
 	python -m src.preprocessing
 
 features:
 	python -m src.features
 
+# The window experiment (9 combinations with cross-validation, ~30 min on 12 cores) and the champion.
 train:
 	python -m src.training
+
+# Only the champion, with the combination that the window experiment chose: 5 s windows, purity 0.8 (~1 min).
+train-fast:
+	python -m src.training --min-purity 0.8
 
 mlflow-ui:
 	mlflow ui --backend-store-uri sqlite:///mlflow.db

@@ -215,6 +215,7 @@ def test_main_runs_the_experiment_and_trains_the_best_combination(tmp_path, monk
         mlflow_tracking_uri=f"sqlite:///{tmp_path.as_posix()}/mlflow.db",
     )
     monkeypatch.setattr(training, "get_settings", lambda: settings)
+    monkeypatch.setattr("sys.argv", ["training"])
     best = {"window_s": 2, "min_purity": 0.8, "macro_f1": 0.9}
 
     with (
@@ -228,3 +229,20 @@ def test_main_runs_the_experiment_and_trains_the_best_combination(tmp_path, monk
     split = final_mock.call_args.args[1]
     assert split["harth"].test == ["S015"]
     assert final_mock.call_args.args[2:] == (2, 0.8, 7)
+
+
+def test_main_with_a_purity_threshold_skips_the_experiment(tmp_path, monkeypatch):
+    split_file = tmp_path / "split.yaml"
+    split_file.write_text("harth:\n  seed: [S012]\n  test: [S015]\n")
+    settings = Settings(split_file=split_file, window_s=5, n_estimators=7, mlflow_tracking_uri="sqlite:///:memory:")
+    monkeypatch.setattr(training, "get_settings", lambda: settings)
+    monkeypatch.setattr("sys.argv", ["training", "--min-purity", "0.8"])
+
+    with (
+        mock.patch.object(training, "run_window_experiment") as experiment_mock,
+        mock.patch.object(training, "train_final_model", return_value=1) as final_mock,
+    ):
+        training.main()
+
+    experiment_mock.assert_not_called()
+    assert final_mock.call_args.args[2:] == (5, 0.8, 7)

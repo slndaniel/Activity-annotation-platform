@@ -7,11 +7,11 @@
     {"type": "row", "title": "Serving", "gridPos": {"x": 0, "y": 0, "w": 24, "h": 1}},
     {
       "type": "stat", "title": "API replicas up", "gridPos": {"x": 0, "y": 1, "w": 4, "h": 4},
-      "targets": [{"expr": "sum by (job) (up{job=~\"api|api-kind\"})", "legendFormat": "{{job}}"}]
+      "targets": [{"expr": "sum by (job) (up{job=~\"api|api-kind\"})", "legendFormat": "{{job}}", "instant": true}]
     },
     {
       "type": "stat", "title": "Champion version per replica", "gridPos": {"x": 4, "y": 1, "w": 5, "h": 4},
-      "targets": [{"expr": "har_model_version", "legendFormat": "{{job}} {{pod}}"}]
+      "targets": [{"expr": "har_model_version", "legendFormat": "{{job}} {{pod}}", "instant": true}]
     },
     {
       "type": "timeseries", "title": "Requests per second", "gridPos": {"x": 9, "y": 1, "w": 8, "h": 8},

@@ -54,14 +54,15 @@ make train-fast
 # 4. The platform in Docker Compose: MySQL, MLflow, the API, Airflow and the monitoring (first build ~10 min)
 make up
 
-# 5. The API in Kubernetes (kind): 2 replicas that use the MySQL and MLflow of step 4 (~2 min)
+# 5. The API in Kubernetes (kind): 2 replicas that use the MySQL and MLflow of step 4
+#    (~5 min: deploy copies the 2 GB image into the cluster)
 make kind-up
 make deploy
 ```
 
-Then open Airflow at http://localhost:8080 and start the DAG **annotation_platform** with ▶ (it also runs every
-hour). It registers the windows in MySQL, checks whether retraining is due and pre-labels all ~65,000 windows
-(~2 min). After that:
+Airflow (http://localhost:8080) runs the DAG **annotation_platform** by itself as soon as it starts, and then every
+hour; ▶ runs it once more. It registers the windows in MySQL, checks whether retraining is due and pre-labels all
+~65,000 windows (~2 min). Once its three tasks are green:
 
 | What | Where |
 |---|---|

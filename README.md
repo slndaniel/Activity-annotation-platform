@@ -103,6 +103,15 @@ make learning-curve ARGS="--noise 0.1" # the same with 10% wrong annotations
 It replays the annotation loop in memory: train, score, let the simulated annotator label the next 100 HAR70+ pool
 windows, 20 rounds per strategy. Results: MLflow experiment `learning-curve` and `reports/learning_curve_noise_*.png`.
 
+![Learning curve: macro F1 on the HAR70+ and HARTH test people against the number of annotated HAR70+ windows](reports/learning_curve_noise_0.0.png)
+
+*Macro F1 on the test people against the number of annotated HAR70+ windows, without annotator mistakes. Trained on
+HARTH alone, the model scores 0.95 on HARTH but 0.76 on older adults (solid lines at 0). Annotations close part of
+that gap: random sampling reaches 0.82 after 2,000 windows, while uncertainty sampling levels off around 0.78,
+because it keeps choosing the most ambiguous windows, such as transitions, instead of a representative sample. HARTH
+stays at 0.95 (dashed lines): the new population does not make the model forget the old one. With only 5 test people,
+single points vary by about 0.03, so the trend matters more than any one round.*
+
 ## Tests
 
 ```bash

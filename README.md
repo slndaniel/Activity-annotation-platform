@@ -17,7 +17,8 @@ of moving). The pool labels of both are hidden from the platform and only used b
                                         ▼                                   │      ▼
  Airflow, hourly:   ingest (windows → MySQL) ─► retrain (gate) ──────────────┘   prelabel (all windows)
                                                                                     │
- FastAPI (Compose :8000, kind :8001) ◄── annotation page, /tasks/next, /annotations ◄┘
+ FastAPI in Compose :8000 ◄── annotation page, /tasks/next, /annotations ◄───────────┤
+ FastAPI in kind :8001, 2 pods ◄── the same, each pod polls the champion ◄───────────┘
         │  /metrics                               Pushgateway ◄── batch metrics
         ▼                                              │
  Prometheus ─► Alertmanager                            ▼
@@ -52,6 +53,10 @@ make train-fast
 
 # 4. The platform in Docker Compose: MySQL, MLflow, the API, Airflow and the monitoring (first build ~10 min)
 make up
+
+# 5. The API in Kubernetes (kind): 2 replicas that use the MySQL and MLflow of step 4 (~2 min)
+make kind-up
+make deploy
 ```
 
 Then open Airflow at http://localhost:8080 and start the DAG **annotation_platform** with ▶ (it also runs every
@@ -61,6 +66,7 @@ hour). It registers the windows in MySQL, checks whether retraining is due and p
 | What | Where |
 |---|---|
 | Annotation page (upload a recording, annotate windows) | http://localhost:8000 |
+| The same API in Kubernetes (2 replicas) | http://localhost:8001 |
 | API documentation (try every endpoint) | http://localhost:8000/docs |
 | MLflow: experiments, model versions, champion | http://localhost:5000 |
 | Grafana dashboard (no login) | http://localhost:3000 |
@@ -81,13 +87,9 @@ suggestions the annotator accepted), the retraining scores and the drift of HAR7
 
 ### Kubernetes (acceptance)
 
-```bash
-make kind-up     # a one-node kind cluster, connected to the network of Compose
-make deploy      # loads the image, applies k8s/ and rolls out 2 replicas of the API
-kubectl get pods
-```
-
-The API of the cluster is at http://localhost:8001 (`/health` answers `"env": "acc"`). It uses the MySQL and MLflow of
+Step 5 created a one-node kind cluster, connected it to the network of Compose, loaded the image and rolled out 2
+replicas of the API. `kubectl get pods` shows them. The API of the cluster is at http://localhost:8001 (`/health`
+answers `"env": "acc"`). It uses the MySQL and MLflow of
 Compose, so `make up` must run first. Prometheus finds the pods by itself (http://localhost:9090/targets, job
 `api-kind`). Try `kubectl delete pod <name>`: Kubernetes starts a replacement and the other replica keeps serving.
 

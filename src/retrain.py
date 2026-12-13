@@ -1,7 +1,8 @@
 """
 Retraining with a promotion gate. Once enough new windows have been annotated, a candidate model is trained on the
-seed windows plus the annotated windows. The candidate and the champion are scored on the same test windows, and the
-candidate only becomes the champion when it scores higher. Every candidate is registered in MLflow.
+seed windows plus all previously used and to be annotated windows.
+The candidate and the champion are scored on the same test windows, and the candidate only becomes the champion
+when it scores higher. Every candidate is registered in MLflow.
 """
 
 import logging

@@ -1,12 +1,6 @@
 """
-The learning-curve experiment: how much do annotations of older adults improve the model, and does uncertainty sampling
+The learning-curve experiment, how much do annotations of older adults improve the model, and does uncertainty sampling
 need fewer of them than random sampling?
-
-It replays the annotation loop of the platform in memory, without the API and the database, so it is fast and
-repeatable. Every round trains a model on the HARTH seed windows plus the windows annotated so far, scores it on the
-test sets, and lets the simulated annotator annotate the next batch of HAR70+ pool windows that the strategy chooses.
-The scores of every round go to MLflow (experiment "learning-curve", one run per strategy) and the curves to
-reports/learning_curve_noise_<noise>.png.
 """
 
 import argparse
@@ -42,9 +36,9 @@ def choose(model, pool: pl.DataFrame, strategy: str, batch_size: int, rng: np.ra
 
 def annotate(windows: pl.DataFrame, noise: float, rng: np.random.Generator) -> pl.DataFrame:
     """
-    The windows that the simulated annotator labels, as in src/annotator.py: a window with a purity below
-    CANT_TELL_PURITY is a "can't tell" and gets no label. With probability noise, the annotator makes a mistake and
-    gives a random other activity. Annotated windows get purity 1, as in retraining.
+    A window with a purity below CANT_TELL_PURITY is a "can't tell" and gets no label.
+    With probability noise, the annotator makes a mistake and gives a random other activity.
+    Annotated windows get purity 1, as in retraining.
     """
     labelled = windows.filter(pl.col(PURITY_COLUMN) >= CANT_TELL_PURITY)
     codes = labelled[ACTIVITY_COLUMN].to_physical().to_numpy()
@@ -108,11 +102,9 @@ def main():
     logging.basicConfig(level=logging.INFO)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--strategies", nargs="+", choices=STRATEGIES, default=list(STRATEGIES))
-    # 100 is the number of new annotations at which the platform retrains.
     parser.add_argument("--batch-size", type=int, default=100)
     parser.add_argument("--rounds", type=int, default=20)
     parser.add_argument("--noise", type=float, default=0.0, help="share of the annotations that are wrong")
-    # The purity threshold that the window experiment chose for the seed windows.
     parser.add_argument("--min-purity", type=float, default=0.8)
     parser.add_argument("--random-seed", type=int, default=0)
     args = parser.parse_args()

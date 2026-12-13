@@ -2,7 +2,7 @@
 Trains the activity classifier on the seed subjects of HARTH in two stages.
 
 1. The window experiment chooses the window length and purity threshold with leave-one-subject-out
-   cross-validation: every seed subject is predicted by a model trained on the other seed subjects only.
+   cross-validation, every seed subject is predicted by a model trained on the other seed subjects only.
 2. The final model is trained on all seed subjects with the best combination, evaluated on the test subjects and
    registered in MLflow as the champion.
 """
@@ -41,12 +41,12 @@ from src.split import DatasetSplit, load_split
 
 logger = logging.getLogger(__name__)
 
-# the number of trees comes from the settings
+
 MODEL_PARAMS = {"max_depth": 6, "learning_rate": 0.1, "max_bin": 64}
 
 
 def load_windows(features_dir: Path, subjects: list[str]) -> pl.DataFrame:
-    """The labelled windows of the given subjects."""
+    """The labelled windows of the given subjects"""
     windows = pl.concat([pl.read_parquet(features_dir / f"{subject}.parquet") for subject in subjects])
     return windows.filter(pl.col(ACTIVITY_COLUMN).is_not_null())
 
@@ -59,7 +59,7 @@ def train_model(windows: pl.DataFrame, min_purity: float, n_estimators: int, n_j
     Raises ValueError if an activity has no training windows, since XGBoost then cannot learn all activities.
     """
     training = windows.filter(pl.col(PURITY_COLUMN) >= min_purity)
-    # The physical value of an Enum is the position of the activity in ACTIVITIES, which XGBoost uses as class.
+    # Value of an Enum is the position of the activity in ACTIVITIES, which XGBoost uses as class.
     labels = training[ACTIVITY_COLUMN].to_physical().to_numpy()
     missing = [activity for code, activity in enumerate(ACTIVITIES) if code not in labels]
     if missing:
@@ -80,14 +80,14 @@ def predict(model: XGBClassifier, windows: pl.DataFrame) -> pl.DataFrame:
 
 def evaluate(predictions: pl.DataFrame) -> dict[str, float]:
     """
-    The macro F1 score (the average F1 score of the activities, each counting equally), the accuracy and the F1 score of
-    every activity (0 for an activity that is neither present nor predicted).
+    The macro F1 score (counting equally), the accuracy and the F1 score of
+    every activity
     """
     true = predictions[ACTIVITY_COLUMN].to_physical().to_numpy()
     predicted = predictions[PREDICTED_COLUMN].to_physical().to_numpy()
     per_activity = f1_score(true, predicted, labels=range(len(ACTIVITIES)), average=None, zero_division=0)
     return {
-        # Only over the activities that occur. HAR70+ has no running or cycling: one window wrongly predicted as cycling
+        # Only over the activities that occur. HAR70+ has no running or cycling, one window wrongly predicted as cycling
         # would otherwise add an F1 score of 0 for cycling and lower the macro F1 score by a sixth.
         "macro_f1": float(f1_score(true, predicted, labels=np.unique(true), average="macro")),
         "accuracy": float(accuracy_score(true, predicted)),
@@ -96,7 +96,6 @@ def evaluate(predictions: pl.DataFrame) -> dict[str, float]:
 
 
 def get_confusion_matrix(predictions: pl.DataFrame) -> pl.DataFrame:
-    """The number of windows of each true activity (rows) that got each predicted activity (columns)."""
     matrix = confusion_matrix(
         predictions[ACTIVITY_COLUMN].to_physical().to_numpy(),
         predictions[PREDICTED_COLUMN].to_physical().to_numpy(),
@@ -110,7 +109,6 @@ def get_confusion_matrix(predictions: pl.DataFrame) -> pl.DataFrame:
 def _predict_held_out_subject(
     features_dir: Path, subjects: list[str], held_out: str, min_purity: float, n_estimators: int, n_jobs: int
 ) -> pl.DataFrame:
-    """One fold: trains on all subjects except held_out and predicts all labelled windows of held_out."""
     training = load_windows(features_dir, [subject for subject in subjects if subject != held_out])
     model = train_model(training, min_purity, n_estimators, n_jobs)
     return predict(model, load_windows(features_dir, [held_out]))
@@ -120,9 +118,7 @@ def cross_validate(
     features_dir: Path, subjects: list[str], min_purity: float, n_estimators: int, num_workers: int
 ) -> pl.DataFrame:
     """
-    Leave-one-subject-out cross-validation: predicts every subject with a model trained on the other subjects, so the
-    score shows how well the model works for a new person. The folds run in parallel, one per process, and the CPU
-    cores are divided over the processes.
+    Leave-one-subject-out cross-validation, the folds run in parallel
     """
     n_jobs = max(1, (os.cpu_count() or 1) // num_workers)
     with ProcessPoolExecutor(num_workers, mp_context=get_context("spawn")) as pool:
@@ -142,8 +138,7 @@ def run_window_experiment(
     features_data_dir: Path, subjects: list[str], n_estimators: int, num_workers: int
 ) -> dict[str, float]:
     """
-    Cross-validates every combination of window length and purity threshold on the given HARTH subjects, logs each
-    as a run in MLflow and returns the parameters and scores of the combination with the highest macro F1 score.
+    Cross-validates every combination of window length and purity threshold on the given HARTH subjects
     """
     mlflow.set_experiment("window-experiment")
     results = []
@@ -204,7 +199,7 @@ def main():
     parser.add_argument(
         "--min-purity",
         type=float,
-        help="skip the window experiment: train on windows of HAR_WINDOW_S seconds with this purity threshold",
+        help="skip the window experiment, train on windows of HAR_WINDOW_S seconds with this purity threshold",
     )
     args = parser.parse_args()
     settings = get_settings()

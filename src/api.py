@@ -1,5 +1,5 @@
 """
-The HTTP API: online predictions for a raw sensor fragment, the upload of new recordings, the annotation tasks and
+The HTTP API, online predictions for a raw sensor fragment, the upload of new recordings, the annotation tasks and
 decisions with a minimal annotation page, and the health checks that Kubernetes uses.
 
 /predict and the upload run the same preprocessing, windowing and feature code as the batch pipeline, so a window gets
@@ -74,7 +74,6 @@ def refresh_champion(app: FastAPI):
 
 
 async def poll_champion(app: FastAPI):
-    """Checks the champion alias every champion_poll_s seconds, so every replica picks up a promotion by itself."""
     while True:
         await asyncio.sleep(app.state.settings.champion_poll_s)
         # Loading a model blocks, so it runs in a thread while the API keeps answering requests.
@@ -140,8 +139,7 @@ class Annotation(BaseModel):
 @app.middleware("http")
 async def measure(request, call_next):
     """
-    Counts every request and its duration, by route: the path template (/recordings/{dataset}) instead of the path,
-    so the number of label values stays small. A request that crashes counts as a 500.
+    Counts every request and its duration
     """
     start, status = time.perf_counter(), 500
     try:
@@ -237,7 +235,7 @@ def upload_recording(dataset: Dataset, file: UploadFile):
     try:
         interim_path = preprocess_recording_to_parquet(raw_path, interim_dir)
         features_path = extract_features_to_parquet(interim_path, features_dir, settings.window_s)
-    except (ValueError, pl.exceptions.PolarsError) as error:  # a missing column, a bad timestamp or sample rate
+    except (ValueError, pl.exceptions.PolarsError) as error:
         raw_path.unlink()
         raise HTTPException(422, f"{file.filename}: {error}") from None
 
@@ -252,8 +250,8 @@ def upload_recording(dataset: Dataset, file: UploadFile):
 @app.delete("/recordings/{dataset}/{subject}")
 def delete_recording(dataset: Dataset, subject: str):
     """
-    Removes an uploaded recording completely: its windows with their predictions, annotations and oracle labels, in one
-    transaction, and then its files. The subjects of the split cannot be removed: training and evaluation need them.
+    Removes an uploaded recording completely, its windows with their predictions, annotations and oracle labels, in one
+    transaction, and then its files. The subjects of the split cannot be removed, training and evaluation need them.
     """
     settings = app.state.settings
     if subject in load_split(settings.split_file)[dataset].get_sets():
@@ -279,7 +277,7 @@ def delete_recording(dataset: Dataset, subject: str):
 @app.get("/tasks/next")
 def next_task(dataset: Dataset, strategy: Literal["uncertainty", "random"] = "uncertainty"):
     """
-    A pool window that nobody has annotated yet, with the suggestion of the champion and the signals to show:
+    A pool window that nobody has annotated yet, with the suggestion of the champion and the signals to show,
     the window with the lowest confidence (uncertainty sampling) or a random one (the baseline).
     """
     champion = get_champion()
@@ -333,7 +331,6 @@ def annotate(annotation: Annotation):
         raise HTTPException(409, "The window does not exist, or the annotator already annotated it.") from None
     DECISIONS_MADE.labels(dataset, annotation.decision).inc()
     return {"annotation_id": result.inserted_primary_key[0]}
-    return {"annotation_id": result.inserted_primary_key[0]}
 
 
 EXPORT_COLUMNS = [SUBJECT_COLUMN, START_COLUMN, END_COLUMN, ACTIVITY_COLUMN, "split", "source", "annotator"]
@@ -342,7 +339,7 @@ EXPORT_COLUMNS = [SUBJECT_COLUMN, START_COLUMN, END_COLUMN, ACTIVITY_COLUMN, "sp
 @app.get("/export")
 def export(dataset: Dataset, labels: Literal["all", "dataset", "annotations"] = "all"):
     """
-    The labelled windows of the dataset as a CSV file, with the source of each label: the labels of the dataset itself
+    The labelled windows of the dataset as a CSV file, with the source of each label, the labels of the dataset itself
     (of the seed and test subjects), the activities that annotators accepted or relabelled, or both. The hidden labels
     of the pool (the oracle) are never exported.
     """

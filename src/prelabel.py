@@ -1,5 +1,5 @@
 """
-Batch pre-labelling: the champion model predicts every registered window, and the predictions are stored with the
+Batch pre-labelling, the champion model predicts every registered window, and the predictions are stored with the
 model version and the probability of every activity, so the annotators see a suggestion and the most uncertain windows
 can be annotated first.
 """
@@ -50,7 +50,7 @@ class Champion:
 def load_champion(window_s: float, current: Champion | None = None) -> Champion:
     """
     Loads the champion from the MLflow model registry, or returns current when the alias still points to its version.
-    Raises ValueError when it was trained on windows of another length than window_s: its features would be computed
+    Raises ValueError when it was trained on windows of another length than window_s, its features would be computed
     differently, and its predictions silently wrong.
     """
     client = MlflowClient()
@@ -60,13 +60,12 @@ def load_champion(window_s: float, current: Champion | None = None) -> Champion:
     champion_window_s = float(client.get_run(version.run_id).data.params["window_s"])
     if champion_window_s != window_s:
         raise ValueError(f"The champion uses {champion_window_s:g} s windows, the platform {window_s:g} s.")
-    # Load this exact version: the alias could move to a newer version in the meantime.
     model = mlflow.xgboost.load_model(f"models:/{MODEL_NAME}/{version.version}")
     return Champion(model, int(version.version))
 
 
 def predict_probabilities(model: XGBClassifier, features: pl.DataFrame) -> pl.DataFrame:
-    """Per window: the predicted activity, its probability and the probability of every activity."""
+    """Per window, the predicted activity, its probability and the probability of every activity."""
     probabilities = model.predict_proba(features.select(get_feature_columns(features.columns))).astype(float)
     return pl.DataFrame(
         {
@@ -102,10 +101,7 @@ def prelabel_dataset(engine: Engine, champion: Champion, features_dir: Path, dat
 
 def measure_pools(engine: Engine, version: int):
     """
-    Sets the metrics of the pool windows left to annotate of every dataset, from the predictions of the model version:
-    their number, their mean confidence, and the drift of their predicted activities away from those on the seed windows
-    of HARTH, the population that the first champion was trained on. Annotated windows are left out: the model may have
-    been trained on them, which would make it look more confident than it is on the rest.
+    Sets the metrics of the pool windows left to annotate of every dataset.
     """
     is_annotated = exists().where(annotations.c.window_id == windows.c.window_id)
     query = (

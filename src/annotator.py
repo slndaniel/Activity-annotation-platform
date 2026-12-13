@@ -1,5 +1,5 @@
 """
-The simulated annotator: annotates pool windows through the public API, as a human would, but decides with the true
+The simulated annotator, annotates pool windows as a human would, but decides with the true
 activity from the oracle.
 """
 
@@ -16,12 +16,12 @@ from src.database import oracle
 
 logger = logging.getLogger(__name__)
 
-# A window with less of its main activity is a transition that a human cannot label with confidence either.
+# A window with less of its main activity is a transition that a human cannot label with confidence either
 CANT_TELL_PURITY = PURITY_THRESHOLDS[1]
 
 
 def annotate(client: httpx2.Client, engine: Engine, dataset: str, strategy: str, count: int, annotator: str) -> Counter:
-    """Annotates up to count windows (fewer when the pool runs out) and returns how often it made each decision."""
+    """Annotates up to count windows and returns how often it made each decision."""
     decisions = Counter()
     for _ in range(count):
         response = client.get("/tasks/next", params={"dataset": dataset, "strategy": strategy})

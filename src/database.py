@@ -1,5 +1,5 @@
 """
-The annotation store: the tables in MySQL and the queries
+The annotation store, the tables in MySQL and the queries
 
 The windows table only holds what the platform knows without labels. The true activities of the pool windows are in
 the oracle table, which only the simulated annotator and the evaluation may read.
@@ -99,7 +99,6 @@ ANNOTATED_SCHEMA = {
 
 
 def create_tables(engine: Engine):
-    """Creates the tables that do not exist yet; existing tables and their rows are kept."""
     metadata.create_all(engine)
 
 

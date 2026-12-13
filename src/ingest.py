@@ -44,7 +44,7 @@ def register_windows(engine: Engine, dataset: str, metadata: pl.DataFrame) -> in
     Registers the windows in metadata (with their set in the split column) that are not registered yet, and the
     activity and purity of the new labelled pool windows in the oracle. Returns the number of new windows.
 
-    Everything happens in one transaction: after a failure no window is registered, and running it again registers all.
+    Everything happens in one transaction, after a failure no window is registered, and running it again registers all.
     """
     metadata = metadata.with_columns(dataset=pl.lit(dataset))
     with engine.begin() as connection:

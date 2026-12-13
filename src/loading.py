@@ -7,12 +7,11 @@ from src.constants import LABEL_COLUMN, REQUIRED_COLUMNS, SENSOR_COLUMNS, TIMEST
 
 def load_recording(path: Path) -> pl.DataFrame:
     """
-    Loads one subject recording with only the timestamp, the six acceleration columns and, if present, the label, in
-    fixed types. Newly uploaded recordings have no label column yet.
+    Loads one subject recording with only the timestamp, the six acceleration columns and, if present, the label
 
-    Extra columns that some files contain (e.g an index/unnamed column) are dropped.
+    Extra columns that some files contain (e.g an index/unnamed column) are dropped
 
-    Raise ValueError if one of the required columns is missing.
+    Raise ValueError if one of the required columns is missing
     """
     recording = pl.read_csv(path)
     missing_columns = set(REQUIRED_COLUMNS) - set(recording.columns)

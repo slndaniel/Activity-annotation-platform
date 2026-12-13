@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, model_validator
 
 class DatasetSplit(BaseModel):
     """
-    The subjects of one dataset: seed subjects train the first model, pool subjects are labelled through annotation and
+    The subjects of one dataset, seed subjects train the first model, pool subjects are labelled through annotation and
     test subjects are only used for evaluation. A subject belongs to at most one of them.
     """
 

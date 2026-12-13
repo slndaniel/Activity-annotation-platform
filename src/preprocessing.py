@@ -67,8 +67,7 @@ def _downsample_block(block: pl.DataFrame, factor: int) -> pl.DataFrame:
 
 def map_labels(recording: pl.DataFrame) -> pl.DataFrame:
     """
-    Replaces the dataset label codes with the 7 activity classes. A recording without labels (a new upload) gets an
-    empty activity column, to be filled in by the model and the annotators.
+    Replaces the dataset label codes with the 7 activity classes.
 
     Raise ValueError if the recording contains a label code without an activity.
     """
@@ -90,7 +89,7 @@ def preprocess(recording: pl.DataFrame, subject: str) -> pl.DataFrame:
 
 
 def preprocess_recording(path: Path) -> pl.DataFrame:
-    """Loads and preprocesses one recording; the file name is the subject."""
+    """Loads and preprocesses one recording, the file name is the subject."""
     return preprocess(load_recording(path), path.stem)
 
 

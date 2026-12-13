@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 QUANTILES = {"min": 0.0, "q25": 0.25, "median": 0.5, "q75": 0.75, "max": 1.0}
 BACK_AXES, THIGH_AXES = SENSOR_COLUMNS[:3], SENSOR_COLUMNS[3:]
-# The movement signals that are correlated with each other: all pairs of axes, and the two magnitudes.
+# The movement signals that are correlated with each other, all pairs of axes, and the two magnitudes.
 CORRELATION_PAIRS = (*combinations(SENSOR_COLUMNS, 2), MAGNITUDE_COLUMNS)
 
 # Every feature name starts with one of these, the other columns are metadata
@@ -69,7 +69,7 @@ def _per_signal(name: str, values: np.ndarray) -> dict[str, np.ndarray]:
 
 
 def _get_gravity_features(gravity: np.ndarray) -> dict[str, np.ndarray]:
-    """The orientation of the sensors: 8 statistics per signal (64) and 9 back-thigh combinations."""
+    """The orientation of the sensors, 8 statistics per signal (64) and 9 back-thigh combinations."""
     mean, std = gravity.mean(axis=1), gravity.std(axis=1)
     quantiles = np.quantile(gravity, list(QUANTILES.values()), axis=1)
     features = {
@@ -89,7 +89,7 @@ def _get_gravity_features(gravity: np.ndarray) -> dict[str, np.ndarray]:
 
 
 def _get_movement_features(movement: np.ndarray) -> dict[str, np.ndarray]:
-    """The shape and size of the movement: 3 statistics per signal (24) and 16 correlations."""
+    """The shape and size of the movement, 3 statistics per signal (24) and 16 correlations."""
     features = {
         # A constant signal has no skewness or kurtosis (nan), which is set to 0.
         **_per_signal("movement_skewness", np.nan_to_num(skew(movement, axis=1))),
@@ -108,7 +108,7 @@ def _get_movement_features(movement: np.ndarray) -> dict[str, np.ndarray]:
 
 
 def _get_frequency_features(movement: np.ndarray) -> dict[str, np.ndarray]:
-    """of movement: 6 statistics of the frequency spectrum per signal (48)."""
+    """of movement, 6 statistics of the frequency spectrum per signal (48)."""
     amplitudes = np.abs(np.fft.rfft(movement, axis=1))
     frequencies_hz = np.fft.rfftfreq(movement.shape[1], d=1 / SAMPLE_RATE_HZ)
     total_amplitude = amplitudes.sum(axis=1)

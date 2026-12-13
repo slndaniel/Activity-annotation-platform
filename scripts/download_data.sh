@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Downloads the raw HARTH and HAR70+ datasets (UCI, CC BY 4.0) into data/raw/.
-# Safe to run again: datasets that are already present are skipped.
+# Safe to run again, datasets that are already present are skipped.
 set -euo pipefail
 
 RAW_DIR="data/raw"

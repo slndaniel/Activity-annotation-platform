@@ -5,6 +5,6 @@ metadata:
   name: har-platform
 data:
   HAR_ENV: acc
-  # The MLflow server of Compose; "make kind-up" connects the node to the network of Compose.
+  # The MLflow server of Compose, "make kind-up" connects the node to the network of Compose.
   HAR_MLFLOW_TRACKING_URI: http://mlflow:5000
   HAR_CHAMPION_POLL_S: "30"

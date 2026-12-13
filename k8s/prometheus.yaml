@@ -1,4 +1,4 @@
-# The account of Prometheus (in Compose) in the cluster: it may list the pods and pass requests on to them through the
+# The account of Prometheus (in Compose) in the cluster, it may list the pods and pass requests on to them through the
 # API server (pods/proxy), and nothing else. "make deploy" writes its token to monitoring/prometheus/kind-token.
 apiVersion: v1
 kind: ServiceAccount

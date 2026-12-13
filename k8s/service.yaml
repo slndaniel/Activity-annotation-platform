@@ -1,4 +1,4 @@
-# One address for both replicas: the service spreads the requests over the pods that are ready.
+# One address for both replicas, the service spreads the requests over the pods that are ready.
 apiVersion: v1
 kind: Service
 metadata:

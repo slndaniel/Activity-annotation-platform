@@ -1,5 +1,5 @@
-# What Prometheus scrapes, every 15 s: the API in Compose, every API pod in kind, and the Pushgateway with the metrics
-# of the batch jobs. The alert rules are in alerts.yml; firing alerts go to the Alertmanager.
+# What Prometheus scrapes, every 15 s, the API in Compose, every API pod in kind, and the Pushgateway with the metrics
+# of the batch jobs. The alert rules are in alerts.yml, firing alerts go to the Alertmanager.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
@@ -29,7 +29,6 @@ scrape_configs:
           names: [default]
         authorization:
           credentials_file: /etc/prometheus/kind-token
-        # The cluster signs its own certificate; acceptable for a local cluster, not for production.
         tls_config:
           insecure_skip_verify: true
     scheme: https

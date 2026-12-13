@@ -15,7 +15,7 @@ format-check:
 	ruff format --check .
 	ruff check .
 
-# Downloads the datasets and turns them into feature files: the input of training and of the platform (~5 min).
+# Downloads the datasets and turns them into feature files, the input of training and of the platform
 data:
 	bash scripts/download_data.sh
 	python -m src.preprocessing
@@ -27,11 +27,11 @@ preprocess:
 features:
 	python -m src.features
 
-# The window experiment (9 combinations with cross-validation, ~30 min on 12 cores) and the champion.
+# The window experiment (9 combinations with cross-validation) and the champion.
 train:
 	python -m src.training
 
-# Only the champion, with the combination that the window experiment chose: 5 s windows, purity 0.8 (~1 min).
+# Only the champion, with the combination that the window experiment chose, 5 s windows, purity 0.8
 train-fast:
 	python -m src.training --min-purity 0.8
 
@@ -79,9 +79,7 @@ kind-up:
 	sed "s#PROJECT_DIR#$(CURDIR)#g" k8s/kind.yaml | kind create cluster --name $(CLUSTER) --config=-
 	docker network connect har-platform $(CLUSTER)-control-plane
 
-# Loads the current image into the cluster and rolls it out to both replicas, one by one. The image goes straight into
-# the containerd of the node: "kind load docker-image" fails with the image store of Docker Desktop, which also lists
-# platforms that are not on disk.
+# Loads the current image into the cluster and rolls it out to both replicas
 deploy:
 	docker save --platform linux/amd64 har-platform:latest \
 		| docker exec -i $(CLUSTER)-control-plane ctr --namespace=k8s.io images import --digests --snapshotter=overlayfs -

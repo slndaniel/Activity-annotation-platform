@@ -1,9 +1,9 @@
-# The kind cluster: one node (a Docker container) that runs Kubernetes.
+# The kind cluster, one node (a Docker container) that runs Kubernetes.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 nodes:
   - role: control-plane
-    # The repository inside the node, at the same path as on the host, so the pods can mount it (see deployment.yaml).
+    # The repository inside the node, at the same path as on the host, so the pods can mount it
     extraMounts:
       - hostPath: PROJECT_DIR
         containerPath: PROJECT_DIR

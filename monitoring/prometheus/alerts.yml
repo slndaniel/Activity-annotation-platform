@@ -1,5 +1,4 @@
-# The alert rules. An alert fires when its expression has results for the whole "for" period, so a short spike does not
-# wake anyone. Firing alerts go to the Alertmanager and show in Grafana.
+# The alert rules. An alert fires when its expression has results for the whole "for" period. Firing alerts go to the Alertmanager and show in Grafana.
 groups:
   - name: serving
     rules:
@@ -22,7 +21,6 @@ groups:
           summary: "More than 5% of the requests to {{ $labels.job }} fail with a server error."
 
       - alert: ApiSlow
-        # The upload is left out: it preprocesses a whole recording and takes seconds by design.
         expr: >
           histogram_quantile(0.95, sum by (job, le) (
             rate(har_http_request_duration_seconds_bucket{route=~"/predict|/tasks/next|/annotations"}[5m])
@@ -51,7 +49,7 @@ groups:
           summary: "The replicas of the API serve different model versions."
 
       - alert: ApiMemoryHigh
-        # 80% of the memory limit of a pod in k8s/deployment.yaml (1536 MiB); above the limit the pod is killed.
+        # 80% of the memory limit of a pod in k8s/deployment.yaml (1536 MiB), above the limit the pod is killed.
         expr: process_resident_memory_bytes{job="api-kind"} > 0.8 * 1536 * 1024 * 1024
         for: 5m
         labels:
@@ -62,7 +60,7 @@ groups:
   - name: model
     rules:
       - alert: LowAcceptanceRate
-        # Uncertainty sampling shows the hardest windows, so an acceptance rate around 50% is normal; below 30% over at
+        # Uncertainty sampling shows the hardest windows, so an acceptance rate around 50% is normal, below 30% over at
         # least 20 decisions the suggestions are mostly wrong.
         expr: >
           sum by (dataset) (increase(har_annotations_total{decision="accept"}[1h]))
@@ -75,7 +73,7 @@ groups:
           summary: "Annotators accept less than 30% of the suggestions for {{ $labels.dataset }}."
 
       - alert: PredictionDrift
-        # Measured on the data: other people of the same population (the HARTH pool) give 0.23, so 0.5 is a clear shift.
+        # Measured on the data, other people of the same population (the HARTH pool) give 0.23, so 0.5 is a clear shift.
         expr: har_prediction_drift_psi > 0.5
         labels:
           severity: warning
@@ -84,7 +82,7 @@ groups:
           description: "Population stability index {{ $value | printf \"%.2f\" }}. Annotate this pool first."
 
       - alert: BatchPipelineLate
-        # The DAG runs every hour and pre-labelling is its last task: two missed runs mean the pipeline is stuck.
+        # The DAG runs every hour and pre-labelling is its last task, two missed runs mean the pipeline is stuck.
         expr: time() - push_time_seconds{job="prelabel"} > 2 * 3600
         labels:
           severity: warning

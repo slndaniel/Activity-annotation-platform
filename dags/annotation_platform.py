@@ -1,9 +1,6 @@
 """
 The batch pipeline of the platform, every hour: register the windows of new feature files, retrain when enough windows
 have been annotated, and pre-label every window with the (possibly new) champion.
-
-Every task runs the image of the platform, so Airflow needs none of its dependencies. The tasks are idempotent, so a
-retry or a rerun is safe.
 """
 
 import os

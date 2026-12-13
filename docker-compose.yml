@@ -1,4 +1,4 @@
-# The services of the platform: the annotation store, MLflow, the API, Airflow and the monitoring.
+# The services of the platform, the annotation store, MLflow, the API, Airflow and the monitoring.
 services:
   mysql:
     image: mysql:8.4
@@ -21,8 +21,6 @@ services:
   mlflow:
     image: har-platform
     build: .
-    # The MLflow database of the repository keeps the runs and models of before. New models are stored in mlartifacts/
-    # and served through this server, so the other containers only need its address.
     command: >
       mlflow server --host 0.0.0.0 --port 5000
       --backend-store-uri sqlite:///${PWD}/mlflow.db --artifacts-destination ${PWD}/mlartifacts
@@ -60,7 +58,6 @@ services:
     ports:
       - "8080:8080"
     # The tasks start their containers through the Docker socket, which belongs to group 1001 in Docker Desktop.
-    # Elsewhere: DOCKER_GID=$(stat -c %g /var/run/docker.sock) make up
     group_add:
       - "${DOCKER_GID:-1001}"
     environment:
@@ -100,7 +97,7 @@ services:
     ports:
       - "9093:9093"
     volumes:
-      # A folder, not a single file: a mounted file breaks in Docker Desktop after WSL restarts.
+      # A folder, not a single file, a mounted file breaks in Docker Desktop after WSL restarts.
       - ./monitoring/alertmanager:/etc/alertmanager:ro
 
   grafana:
@@ -108,7 +105,6 @@ services:
     ports:
       - "3000:3000"
     environment:
-      # Everyone can look at the dashboard without logging in; changing it needs admin/admin.
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/platform.json
     volumes:
@@ -119,6 +115,5 @@ volumes:
   mysql-data:
 
 networks:
-  # A fixed name, so the containers of the Airflow tasks can join it.
   default:
     name: har-platform

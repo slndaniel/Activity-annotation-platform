@@ -1,4 +1,4 @@
-# The API in Kubernetes: two replicas of the platform image, replaced one by one on an update. "make deploy" fills in
+# The API in Kubernetes, two replicas of the platform image, replaced one by one on an update. "make deploy" fills in
 # PROJECT_DIR.
 apiVersion: apps/v1
 kind: Deployment
@@ -10,7 +10,7 @@ spec:
     matchLabels:
       app: har-api
   strategy:
-    # A new pod starts first, and an old one only stops once the new one is ready: no downtime during an update.
+    # A new pod starts first, and an old one only stops once the new one is ready, no downtime during an update.
     rollingUpdate:
       maxSurge: 1
       maxUnavailable: 0
@@ -22,17 +22,17 @@ spec:
       containers:
         - name: api
           image: har-platform:latest
-          # The image is loaded into the cluster with "make deploy"; there is no registry to pull it from.
+          # The image is loaded into the cluster with "make deploy", there is no registry to pull it from.
           imagePullPolicy: Never
           ports:
             - containerPort: 8000
-          # The settings: HAR_* variables from the ConfigMap and the Secret.
+          # The settings, HAR_* variables from the ConfigMap and the Secret.
           envFrom:
             - configMapRef:
                 name: har-platform
             - secretRef:
                 name: har-platform
-          # Loading the model at startup takes a while: the other probes wait until /health answers once.
+          # Loading the model at startup takes a while, the other probes wait until /health answers once.
           startupProbe:
             httpGet:
               path: /health
@@ -60,7 +60,6 @@ spec:
             preStop:
               sleep:
                 seconds: 5
-          # About 220 MiB at rest (measured in the pods); the limit leaves room for the features of a large upload.
           resources:
             requests:
               cpu: 250m
@@ -68,10 +67,8 @@ spec:
             limits:
               memory: 1536Mi
           volumeMounts:
-            # The recordings and their windows, shared with Compose: uploads and the signals of the tasks.
             - name: data
               mountPath: /app/data
-            # The models of before the MLflow server are files in mlruns/, at their absolute path on the host.
             - name: project
               mountPath: PROJECT_DIR
               readOnly: true

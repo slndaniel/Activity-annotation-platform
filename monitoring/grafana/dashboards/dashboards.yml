@@ -1,4 +1,4 @@
-# Grafana loads the dashboards (*.json) of this folder at startup, so they are code in the repository.
+# Grafana loads the dashboards (*.json) of this folder at startup.
 apiVersion: 1
 providers:
   - name: platform

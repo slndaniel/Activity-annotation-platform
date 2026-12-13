@@ -1,4 +1,4 @@
-# One image for the API and, later, the batch jobs (a different command): the same code serves and trains.
+# One image for the API and, later, the batch jobs (a different command), the same code serves and trains.
 FROM python:3.13-slim
 
 WORKDIR /app
@@ -10,7 +10,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY configs configs
 COPY src src
 
-# Run as user for security
 RUN useradd --create-home app
 USER app
 
